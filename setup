@@ -1,0 +1,27 @@
+#!/bin/bash
+
+# Setup für SimpleOpenCamperGX (Paket für kwindrems SetupHelper / PackageManager)
+#
+# Installiert den Dienst SimpleOpenCamperGX: Er nimmt die Werte eines Simple-Open-Camper-Panels
+# per MQTT entgegen und zeigt sie am GX als Tanks, Temperaturen und Akkus an (nur Anzeige).
+# Es werden keine Dateien von Venus OS verändert – nur ein Dienst wird angelegt.
+
+#### following line incorporates helper resources into this script
+source "/data/SetupHelper/HelperResources/IncludeHelpers"
+#### end of lines to include helper resources
+
+if [ "$scriptAction" != "UNINSTALL" ]; then
+	# benötigte Python-Module prüfen (gehören zu Venus OS)
+	if ! python3 -c "import dbus, gi, paho.mqtt.client" > /dev/null 2>&1 ; then
+		setInstallFailed $EXIT_ERROR "Python-Module dbus/gi/paho-mqtt fehlen – Venus OS zu alt?"
+	fi
+	if [ ! -f "/opt/victronenergy/dbus-systemcalc-py/ext/velib_python/vedbus.py" ]; then
+		setInstallFailed $EXIT_ERROR "velib_python nicht gefunden"
+	fi
+fi
+
+if [ $scriptAction == 'NONE' ] ; then
+	standardActionPrompt
+fi
+
+endScript 'INSTALL_SERVICES'

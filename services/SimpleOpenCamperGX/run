@@ -1,0 +1,6 @@
+#!/bin/sh
+#
+# Dienst SimpleOpenCamperGX: Panel-Werte (MQTT) -> D-Bus-Geräte
+
+exec 2>&1
+exec python3 /data/SimpleOpenCamperGX/soc_gx.py

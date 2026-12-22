@@ -1,0 +1,5 @@
+v0.1 (2026-12-22)
+	Erste Fassung (Beta): Tanks/Gas, Temperaturen und Akkus eines Simple-Open-Camper-Panels
+	werden am GX angezeigt (nur Anzeige, keine Ladegrenzen/DVCC).
+	First version (beta): tanks/gas, temperatures and batteries of a Simple Open Camper panel
+	are shown on the GX (display only, no charge limits/DVCC).
