@@ -4,12 +4,22 @@
 # Simple Open Camper – GX-Treiber (Venus OS)
 #
 # Liest die Werte, die ein S.O.C.-Panel per MQTT an den GX schickt, und legt sie als
-# eigene D-Bus-Dienste an (Tanks, Temperaturen, Akkus – NUR ANZEIGE).
+# eigene D-Bus-Dienste an (Tanks, Temperaturen, Akkus, GPS – NUR ANZEIGE), dazu Schalterkarten und
+# Eingänge/Melder (GenericInput, nur Anzeige) in einem Dienst com.victronenergy.switch.soc_<panel>.
 #
 # Topics (Panel -> GX, Broker des GX, Port 1883):
-#   soc/<host>/cat   Katalog (retained): {"v":1,"name":"…","items":[{"id","k","n",…}]}
+#   soc/<host>/cat   Katalog (retained): {"v":1,"name":"…","ctl":bool,"vrm":bool,"r":Revision,
+#                                         "items":[{"id","k","n",…}]}   k = tank|temp|bat|gps|sw|in
 #   soc/<host>/st    Werte:  {"<id>":{…}, …}   (nur geänderte Einträge genügen)
+#                    sw: {"s":0|1,"d":Wert,"m":Istwert}  ({} = Gerät am Panel nicht erreichbar -> gesperrt)
+#                    in: {"v":Wert,"st":Status}
+#                    gps: {"lat","lon" Grad,"alt" m,"kmh" km/h,"crs" Grad,"sat","fix":0|1} (je Panel 1)
 #   soc/<host>/hb    Lebenszeichen (beliebiger Inhalt), spätestens alle 30 s
+# Topic (GX -> Panel, nie retained):
+#   soc/<host>/set   {"id":"…","s":0|1,"r":Revision} oder {"id":"…","d":Wert,"r":Revision} – nur bei "ctl":true,
+#                    Panel lebendig, Gerät erreichbar und Schalter ohne "lock":true. "r" ist die Revision des
+#                    Katalogs, zu dem die Karte gehört: Das Panel lehnt Befehle zu einem veralteten Katalog ab
+#                    (eine Nummer kann inzwischen zu einem anderen Gerät gehören).
 #
 # Sicherheit: Dieser Treiber schreibt NIE Ladegrenzen oder Steuerpfade (/Info/*, /Io/*).
 # Ein S.O.C.-Akku wird damit nie BMS für DVCC. Damit er auch nie Batteriemonitor des GX wird,
@@ -22,6 +32,7 @@
 
 import json
 import logging
+import math
 import os
 import re
 import signal
@@ -40,7 +51,7 @@ import paho.mqtt.client as mqtt  # noqa: E402
 from vedbus import VeDbusService  # noqa: E402
 from settingsdevice import SettingsDevice  # noqa: E402
 
-VERSION = '0.3.0'
+VERSION = '0.5.0'
 PRODUCT_NAME = 'Simple Open Camper'   # cerbo.cpp im Panel liest Dienste mit diesem Namen nie zurück
 PREFIX = 'soc'
 MAX_ITEMS = 32          # je Panel
@@ -55,18 +66,34 @@ KINDS = {
     'tank': 'tank',
     'temp': 'temperature',
     'bat':  'battery',
+    'gps':  'gps',
 }
-DEFAULT_INSTANCE = {'tank': 20, 'temperature': 20, 'battery': 40, 'switch': 60}
+DEFAULT_INSTANCE = {'tank': 20, 'temperature': 20, 'battery': 40, 'switch': 60, 'gps': 60}
+# GPS: systemcalc nimmt den GPS-Dienst mit der kleinsten Nummer, der einen Fix hat. Mit 60 gewinnt eine
+# eigene GPS-Maus des GX (Nummer 0 …), solange sie einen Fix hat; das Panel springt nur ein, wenn sie keinen hat.
+MAX_GPS = 1             # je Panel höchstens ein GPS
 
-# Schalterkarten (com.victronenergy.switch, ab Venus OS v3.70): erlaubte Typen
+# Schalterkarten (com.victronenergy.switch; geprüft mit Venus OS v3.90-beta21): erlaubte Typen
 #  1 Schalter, 2 Dimmer, 3 Solltemperatur, 4 Stufenschalter, 6 Auswahlliste, 7 Schieberegler
+# Stufenschalter: Stufen 1..max (1-basiert), die Karte zeigt höchstens 7 -> mehr Stufen werden Schieberegler.
 SW_TYPES = (1, 2, 3, 4, 6, 7)
-MAX_SWITCHES = 32
+SW_STEPS_MAX = 7
+MAX_SWITCHES = 32       # Schalter und Eingänge zusammen je Panel
 MAX_LABELS = 16
 SW_STATUS_ON = 0x09
 SW_STATUS_DISABLED = 0x20
 MODULE_CONNECTED = 0x100
 SET_THROTTLE_MS = 300   # Schieberegler: höchstens alle 0,3 s einen Befehl ans Panel
+
+# Eingänge/Melder (/GenericInput, neue Oberfläche; geprüft mit v3.90-beta21, v3.72 zeigt keine Eingänge): nur Anzeige
+#  0 diskret (Text aus labels, z. B. Zu/Offen), 1 Wert ohne Bereich, 2 Wert mit Balken, 3 Temperatur (°C)
+IN_TYPES = (0, 1, 2, 3)
+IN_TYPE_NAMES = {'diskret': 0, 'discrete': 0, 'wert': 1, 'value': 1, 'bereich': 2, 'ranged': 2,
+                 'temp': 3, 'temperatur': 3, 'temperature': 3}
+IN_STATUS_OK = 0
+IN_STATUS_FAULT = 1     # rote Marke „Fault“ – auch bei fehlendem Wert oder Panel weg
+IN_STATUS_BATLOW = 2    # „Sensor battery low“
+IN_LABELS_DEFAULT = ['/off', '/on']     # Wörter mit „/“ übersetzt der GX selbst
 
 
 def clean_id(s):
@@ -156,20 +183,23 @@ class Device(object):
         self.uid = 'soc_%s_%s' % (clean_id(host), self.id)
         self.name = text(item.get('n') or self.id)
         self.cells = 0
+        self.buses = [dbus.SystemBus(private=True)]
 
         # Eindeutige Gerätenummer über localsettings (vergibt freie Nummern selbst)
         self.settings = SettingsDevice(
-            dbus.SystemBus(private=True),
+            self.buses[0],
             {'ci': ['/Settings/Devices/%s/ClassAndVrmInstance' % self.uid,
                     '%s:%d' % (self.kind, DEFAULT_INSTANCE[self.kind]), 0, 0]},
             lambda *a: None)
         inst = int(str(self.settings['ci']).split(':')[1])
         self.inst = inst
         if self.kind == 'battery' and not GUARD.battery_ok(inst):
+            close_buses(self.buses)
             raise BatBlocked(inst)
 
+        self.buses.append(dbus.SystemBus(private=True))
         s = VeDbusService('com.victronenergy.%s.%s' % (self.kind, self.uid),
-                          bus=dbus.SystemBus(private=True), register=False)
+                          bus=self.buses[1], register=False)
         s.add_path('/Mgmt/ProcessName', 'SimpleOpenCamperGX')
         s.add_path('/Mgmt/ProcessVersion', VERSION)
         s.add_path('/Mgmt/Connection', 'MQTT %s' % host)
@@ -194,6 +224,11 @@ class Device(object):
             s.add_path('/Humidity', None)
             s.add_path('/Pressure', None)
             s.add_path('/Status', 0)
+        elif self.kind == 'gps':
+            for p in ('/Position/Latitude', '/Position/Longitude', '/Course', '/Speed', '/Altitude',
+                      '/NrOfSatellites'):
+                s.add_path(p, None)
+            s.add_path('/Fix', 0)
         else:  # battery – nur Anzeige
             for p in ('/Soc', '/Dc/0/Voltage', '/Dc/0/Current', '/Dc/0/Power', '/Dc/0/Temperature',
                       '/ConsumedAmphours', '/TimeToGo', '/Capacity', '/InstalledCapacity',
@@ -220,6 +255,8 @@ class Device(object):
         elif self.kind == 'temperature':
             tt = num(item.get('tt'), 0, 6)                 # 0 = Akku ist gültig (nicht "or 2")
             s['/TemperatureType'] = int(tt) if tt is not None else 2
+        elif self.kind == 'gps':
+            pass
         else:
             cap = num(item.get('cap'), 0, 100000)          # Ah
             s['/InstalledCapacity'] = cap
@@ -242,6 +279,22 @@ class Device(object):
             p = num(v.get('p'), 300, 1200)
             s['/Pressure'] = round(p, 1) if p is not None else None
             s['/Status'] = 0 if t is not None else 1
+        elif self.kind == 'gps':
+            # {"lat","lon" Grad, "alt" m, "kmh" km/h, "crs" Grad, "sat", "fix" 0/1}
+            lat = num(v.get('lat'), -90, 90)
+            lon = num(v.get('lon'), -180, 180)
+            fix = bool(v.get('fix', 1)) and lat is not None and lon is not None
+            kmh = num(v.get('kmh'), 0, 2000)
+            crs = num(v.get('crs'), 0, 360)
+            s['/Position/Latitude'] = round(lat, 6) if fix else None
+            s['/Position/Longitude'] = round(lon, 6) if fix else None
+            s['/Speed'] = round(kmh / 3.6, 2) if (fix and kmh is not None) else None   # Venus: m/s
+            s['/Course'] = round(crs, 1) if (fix and crs is not None) else None
+            alt = num(v.get('alt'), -1000, 20000)
+            s['/Altitude'] = round(alt, 1) if (fix and alt is not None) else None
+            sat = num(v.get('sat'), 0, 99)
+            s['/NrOfSatellites'] = int(sat) if sat is not None else None
+            s['/Fix'] = 1 if fix else 0
         else:
             s['/Soc'] = num(v.get('soc'), 0, 100)
             volt = num(v.get('v'), 0, 1000)
@@ -274,6 +327,8 @@ class Device(object):
                     s['/Voltages/Diff'] = round(hi[0] - lo[0], 3)
 
     def set_connected(self, on):
+        if not on and self.kind == 'gps':
+            self.svc['/Fix'] = 0        # alte Position nie als gültig stehen lassen (VRM, Geofence)
         if self.svc['/Connected'] != (1 if on else 0):
             self.svc['/Connected'] = 1 if on else 0
             log.info('%s: %s', self.svc.get_name(), 'wieder da' if on else 'kein Lebenszeichen')
@@ -282,15 +337,41 @@ class Device(object):
         log.info('entfernt: %s', self.svc.get_name())
         self.svc.__del__()
         self.svc = None
+        close_buses(self.buses)
+
+
+def close_buses(buses):
+    """Private D-Bus-Verbindungen eines Dienstes schließen (sonst sammeln sich Verbindungen und Handler an)."""
+    for b in buses:
+        try:
+            b.close()
+        except Exception:
+            pass
+    del buses[:]
+
+
+def small_int(v):
+    """Ganzzahl aus JSON (auch 2.0); bool und alles andere -> None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, float):    # json nimmt auch Infinity/NaN/1e999 an – int() würde dann abbrechen
+        return int(v) if math.isfinite(v) and v == int(v) else None
+    return v if isinstance(v, int) else None
 
 
 def sw_spec(it):
     """Katalogeintrag k=sw prüfen und vereinheitlichen (None = unbrauchbar)."""
-    t = it.get('t', 1)
+    t = small_int(it.get('t', 1))
     if t not in SW_TYPES:
         return None
+    if t == 4:
+        steps = int(num(it.get('max'), 2, 20) or 3)
+        if steps > SW_STEPS_MAX:            # Karte zeigt nur 7 Stufen -> Schieberegler 1..max
+            it = dict(it, t=7, min=1, max=steps, step=1, dec=0, unit='')
+            t = 7
     sp = {'id': clean_id(it.get('id')), 't': t, 'n': text(it.get('n') or it.get('id')),
-          'g': text(it.get('g') or '', 32)}
+          'g': text(it.get('g') or '', 32),
+          'lock': it.get('lock') is True}   # nur Anzeige (Panel-Schalter mit Rückfrage/Code)
     if t in (3, 7):
         sp['min'] = num(it.get('min'), -10000, 10000)
         sp['max'] = num(it.get('max'), -10000, 10000)
@@ -308,31 +389,89 @@ def sw_spec(it):
     return sp
 
 
-class SwitchService(object):
-    """Alle Schalterkarten eines Panels in einem Dienst com.victronenergy.switch.soc_<panel>.
+def in_spec(it):
+    """Katalogeintrag k=in (Eingang/Melder, nur Anzeige) prüfen und vereinheitlichen (None = unbrauchbar).
 
-    Befehle vom GX gehen nur ans Panel, wenn das Panel im Katalog "ctl": true meldet
-    (Schalter „Bedienung vom GX erlauben“ am Panel, ab Werk aus). Sonst sind die Karten gesperrt.
+    Felder: id, n, t (0..3 oder "diskret"/"wert"/"bereich"/"temp"), g Gruppe, labels[] (nur diskret),
+    pl Beschriftung links (optional), unit/dec (Werte), min/max (Balken bei 2 und 3).
+    """
+    t = it.get('t', 0)
+    if isinstance(t, str):
+        t = IN_TYPE_NAMES.get(t.strip().lower())
+    t = small_int(t)
+    if t not in IN_TYPES:
+        return None
+    sp = {'id': clean_id(it.get('id')), 't': t, 'n': text(it.get('n') or it.get('id')),
+          'g': text(it.get('g') or '', 32), 'pl': text(it.get('pl') or '', 24)}
+    if t == 0:
+        labels = it.get('labels')
+        if isinstance(labels, list) and labels:
+            sp['labels'] = [text(x, 24) for x in labels[:MAX_LABELS]]
+        else:
+            sp['labels'] = list(IN_LABELS_DEFAULT)
+        return sp
+    sp['unit'] = '/Temperature' if t == 3 else text(it.get('unit') or '', 16)   # GX rechnet °C/°F um
+    dec = num(it.get('dec'), 0, 3)
+    sp['dec'] = int(dec) if dec is not None else (1 if t == 3 else None)
+    if t in (2, 3):
+        lo = num(it.get('min'), -10000, 10000)
+        hi = num(it.get('max'), -10000, 10000)
+        if lo is not None and hi is not None and lo >= hi:
+            lo = hi = None                  # Unsinn -> Standard des GX (0..100)
+        sp['min'], sp['max'] = lo, hi
+    return sp
+
+
+def in_value(sp, v):
+    """Wert eines Eingangs prüfen (None = ungültig)."""
+    if isinstance(v, bool):
+        v = int(v)
+    if sp['t'] == 0:
+        v = small_int(v)
+        return v if v is not None and 0 <= v <= 255 else None
+    if sp['t'] == 3:
+        return num(v, -60, 150)
+    return num(v, -1000000, 1000000)
+
+
+class SwitchService(object):
+    """Alle Schalterkarten und Eingänge eines Panels in einem Dienst com.victronenergy.switch.soc_<panel>.
+
+    Schalter (/SwitchableOutput/<id>): Befehle vom GX gehen nur ans Panel, wenn das Panel im Katalog
+    "ctl": true meldet (Schalter „Bedienung vom GX erlauben“ am Panel, ab Werk aus), der Schalter
+    nicht "lock": true hat und das Gerät am Panel erreichbar ist (letzter Wert nicht {}). Sonst sind
+    die Karten gesperrt (Status-Bit 0x20, Schreiben abgelehnt) und zeigen nur den Zustand.
+    velib übernimmt einen angenommenen Schreibwert sofort; nach jeder Nachricht vom Panel wird deshalb
+    der zuletzt vom Panel bestätigte Zustand zurückgeschrieben (ein abgelehnter Befehl bleibt nicht stehen).
+    Eingänge (/GenericInput/<id>): immer nur Anzeige, nichts davon ist vom GX schreibbar. Der GX zeigt
+    sie mit den Schaltern zusammen (ohne Gruppe auf derselben Karte, sonst je Gruppe eine Karte).
     """
 
-    def __init__(self, host, title, specs, send):
+    def __init__(self, host, title, specs, ins, send):
         self.host = host
         self.specs = {sp['id']: sp for sp in specs}
-        self.send = send            # send(dict) -> soc/<host>/set
+        self.ins = {sp['id']: sp for sp in ins}
+        self.send = send            # send(dict) -> soc/<host>/set (ohne "r", das ergänzt das Panel-Objekt)
         self.ctl = False
         self.alive = True
-        self.pending = {}           # id -> (feld, wert) für gedrosselte Schieberegler
+        self.rev = None             # Katalog-Revision "r" (für jeden Befehl)
+        self.pending = {}           # id -> (wert, revision) für gedrosselte Schieberegler
         self.timer = None
-        self.state = {}             # id -> letzter Ein/Aus-Zustand vom Panel
+        self.state = {}             # id -> letzter vom Panel bestätigter Ein/Aus-Zustand
+        self.dim = {}               # id -> letzter vom Panel bestätigter Wert (Dimming)
+        self.off = set(self.specs)  # ids ohne bestätigten Zustand ({} vom Panel oder noch nichts) -> gesperrt
+        self.in_val = {}            # id -> letzter gültiger Eingangswert (None = keiner)
+        self.in_st = {}             # id -> letzter Status vom Panel (0 ok, 1 Fehler, 2 Batterie schwach)
         self.uid = 'soc_%s' % clean_id(host)
+        self.buses = [dbus.SystemBus(private=True), dbus.SystemBus(private=True)]
         self.settings = SettingsDevice(
-            dbus.SystemBus(private=True),
+            self.buses[0],
             {'ci': ['/Settings/Devices/%s_sw/ClassAndVrmInstance' % self.uid,
                     'switch:%d' % DEFAULT_INSTANCE['switch'], 0, 0]},
             lambda *a: None)
         inst = int(str(self.settings['ci']).split(':')[1])
         s = VeDbusService('com.victronenergy.switch.%s' % self.uid,
-                          bus=dbus.SystemBus(private=True), register=False)
+                          bus=self.buses[1], register=False)
         s.add_path('/Mgmt/ProcessName', 'SimpleOpenCamperGX')
         s.add_path('/Mgmt/ProcessVersion', VERSION)
         s.add_path('/Mgmt/Connection', 'MQTT %s' % host)
@@ -350,7 +489,8 @@ class SwitchService(object):
             t = sp['t']
             s.add_path(b + 'Name', sp['n'])
             s.add_path(b + 'Status', 0)
-            s.add_path(b + 'Settings/CustomName', '')
+            # Name auch als CustomName: sonst zeigt der GX bei gesetzter Gruppe „<Panel> | <Name>“ (nicht schreibbar)
+            s.add_path(b + 'Settings/CustomName', sp['n'])
             s.add_path(b + 'Settings/Group', sp['g'])
             s.add_path(b + 'Settings/ShowUIControl', 1)
             s.add_path(b + 'Settings/Type', t)
@@ -375,23 +515,78 @@ class SwitchService(object):
                 s.add_path(b + 'Settings/DimmingMax', sp['max'])
             if t == 6:
                 s.add_path(b + 'Settings/Labels', sp['labels'])
+        for sp in ins:
+            # Eingänge: alle Pfade nur lesbar (Name/Gruppe kommen vom Panel; nichts geht ans Panel zurück)
+            b = '/GenericInput/%s/' % sp['id']
+            t = sp['t']
+            s.add_path(b + 'Name', sp['n'])                 # Pflicht – leer = keine Karte
+            s.add_path(b + 'Value', None)
+            s.add_path(b + 'Status', IN_STATUS_FAULT)       # bis der erste gültige Wert kommt
+            s.add_path(b + 'Settings/CustomName', sp['n'])  # wie oben: kein „<Panel> | “ vor dem Namen
+            s.add_path(b + 'Settings/Group', sp['g'])
+            s.add_path(b + 'Settings/ShowUIInput', 2)
+            s.add_path(b + 'Settings/Type', t)
+            s.add_path(b + 'Settings/ValidTypes', 1 << t)   # nur dieser Typ -> keine Typwahl am GX
+            if sp['pl']:
+                s.add_path(b + 'Settings/PrimaryLabel', sp['pl'])
+            if t == 0:
+                s.add_path(b + 'Settings/Labels', sp['labels'])     # Liste -> D-Bus-Array
+            else:
+                if sp['unit']:
+                    s.add_path(b + 'Settings/Unit', sp['unit'])
+                if sp['dec'] is not None:
+                    s.add_path(b + 'Settings/Decimals', sp['dec'])
+                if t in (2, 3) and sp['min'] is not None:
+                    s.add_path(b + 'Settings/RangeMin', sp['min'])
+                    s.add_path(b + 'Settings/RangeMax', sp['max'])
         s.register()
         self.svc = s
-        log.info('angelegt: %s (%d Schalter, Nummer %d)', s.get_name(), len(specs), inst)
+        log.info('angelegt: %s (%d Schalter, %d Eingänge, Nummer %d)', s.get_name(), len(specs), len(ins), inst)
 
-    def set_access(self, ctl, vrm):
-        """ctl: Bedienung erlaubt; vrm: auch in VRM/Fernoberflächen zeigen."""
+    def set_access(self, ctl, vrm, rev, specs):
+        """ctl: Bedienung erlaubt; vrm: auch in VRM/Fernoberflächen zeigen; rev: Katalog-Revision;
+        specs: aktuelle Schalter (Sperren "lock" ändern sich ohne Neuaufbau des Dienstes)."""
         self.ctl = bool(ctl)
+        self.rev = rev              # gedrosselte Werte zum alten Katalog verwirft _flush (und setzt sie zurück)
+        for sp in specs:
+            if sp['id'] in self.specs:
+                self.specs[sp['id']]['lock'] = sp['lock']
         show = 1 if vrm else 2      # 1 = alle Oberflächen, 2 = nur lokal (Display, Remote Console im LAN)
         for i in self.specs:
             self.svc['/SwitchableOutput/%s/Settings/ShowUIControl' % i] = show
             self._status(i)
+        for i in self.ins:
+            self.svc['/GenericInput/%s/Settings/ShowUIInput' % i] = show
+
+    def _usable(self, i):
+        """Darf ein Befehl für diesen Schalter ans Panel? (Grund als Text oder '')"""
+        if not (self.ctl and self.alive):
+            return 'Bedienung am Panel nicht erlaubt oder Panel weg'
+        if self.rev is None:
+            return 'Panel-Firmware ohne Katalog-Revision'
+        sp = self.specs.get(i)
+        if sp is None:
+            return 'unbekannt'
+        if sp['lock']:
+            return 'Schalter am Panel gesperrt – nur Anzeige'
+        if i in self.off:
+            return 'Gerät am Panel nicht erreichbar'
+        return ''
 
     def _status(self, i):
-        st = SW_STATUS_ON if self.state.get(i) else 0
-        if not (self.ctl and self.alive):
+        t = self.specs[i]['t']
+        on = self.state.get(i) if t in (1, 2, 3, 4) else (i in self.dim)
+        st = SW_STATUS_ON if on else 0
+        if self._usable(i):
             st |= SW_STATUS_DISABLED
         self.svc['/SwitchableOutput/%s/Status' % i] = st
+
+    def _in_status(self, i):
+        if not self.alive or self.in_val.get(i) is None:
+            st = IN_STATUS_FAULT            # Panel weg oder kein gültiger Wert: nichts Falsches als „ok“ zeigen
+        else:
+            st = self.in_st.get(i, IN_STATUS_OK)
+        self.svc['/GenericInput/%s/Status' % i] = st
 
     def set_alive(self, on):
         if self.alive != on:
@@ -399,17 +594,20 @@ class SwitchService(object):
             self.svc['/Connected'] = 1 if on else 0
             for i in self.specs:
                 self._status(i)
+            for i in self.ins:
+                self._in_status(i)
 
     # GX -> Panel (D-Bus-Schreibzugriff, z. B. Antippen am GX-Display)
     def on_write(self, path, value):
         parts = path.split('/')         # ['', 'SwitchableOutput', id, 'State'|'Dimming']
-        if len(parts) != 4 or not (self.ctl and self.alive):
-            log.info('Befehl abgelehnt (Bedienung am Panel nicht erlaubt oder Panel weg): %s', path)
+        if len(parts) != 4 or parts[1] != 'SwitchableOutput':
             return False
         i, field = parts[2], parts[3]
-        sp = self.specs.get(i)
-        if sp is None:
+        why = self._usable(i)
+        if why:
+            log.info('Befehl abgelehnt (%s): %s', why, path)
             return False
+        sp = self.specs[i]
         if isinstance(value, str):          # z. B. dbus-Kommandozeile: Zahl als Text
             try:
                 value = float(value)
@@ -420,15 +618,16 @@ class SwitchService(object):
             if value not in (0, 1):
                 log.info('Befehl abgelehnt (nur 0/1): %s = %r', path, value)
                 return False
-            self.send({'id': i, 's': int(value)})
+            self.send({'id': i, 's': int(value), 'r': self.rev})
             return True
         v = num(value)
         if v is None:
             log.info('Befehl abgelehnt (ungültig): %s = %r', path, value)
             return False
         if sp['t'] in (4, 6):
-            hi = sp['max'] if sp['t'] == 4 else len(sp['labels']) - 1
-            if v != int(v) or v < 0 or v > hi:
+            # Stufenschalter: 1..max (1-basiert wie die Karte), Auswahlliste: Index 0..n-1
+            lo, hi = (1, sp['max']) if sp['t'] == 4 else (0, len(sp['labels']) - 1)
+            if v != int(v) or v < lo or v > hi:
                 return False
             v = int(v)
         elif sp['t'] == 2:
@@ -439,7 +638,7 @@ class SwitchService(object):
             hi = sp.get('max')
             if (lo is not None and v < lo) or (hi is not None and v > hi):
                 return False
-        self.pending[i] = v
+        self.pending[i] = (v, self.rev)
         if self.timer is None:
             self.timer = GLib.timeout_add(SET_THROTTLE_MS, self._flush)
         return True
@@ -447,28 +646,66 @@ class SwitchService(object):
     def _flush(self):
         self.timer = None
         pend, self.pending = self.pending, {}
-        for i, v in pend.items():
-            self.send({'id': i, 'd': v})
+        for i, (v, rev) in pend.items():
+            why = self._usable(i)       # in den 0,3 s gesperrt, Panel weg oder neuer Katalog -> verwerfen
+            if why or rev != self.rev:
+                log.info('Befehl verworfen (%s): %s', why or 'Katalog geändert', i)
+                if i in self.specs:
+                    self.svc['/SwitchableOutput/%s/Dimming' % i] = self.dim.get(i)   # Bestätigtes zurück
+                continue
+            self.send({'id': i, 'd': v, 'r': rev})
         return False
 
     # Panel -> GX (Werte aus soc/<host>/st)
     def apply_st(self, i, v):
+        if not isinstance(v, dict):
+            return
+        if i in self.ins:
+            self._apply_in(i, v)
+            return
         sp = self.specs.get(i)
-        if sp is None or not isinstance(v, dict):
+        if sp is None:
             return
         b = '/SwitchableOutput/%s/' % i
         t = sp['t']
+        # Ohne s und d (z. B. {}) ist das Gerät am Panel nicht erreichbar: sperren, bis wieder ein Wert kommt
+        if 's' in v or 'd' in v:
+            self.off.discard(i)
+        else:
+            self.off.add(i)
         if 's' in v and t in (1, 2, 3, 4):
-            on = 1 if v.get('s') in (1, True) else 0
-            self.state[i] = on
-            self.svc[b + 'State'] = on
-        if 'd' in v and t in (2, 3, 4, 6, 7) and i not in self.pending:
-            self.svc[b + 'Dimming'] = num(v.get('d'), -10000, 10000)
+            self.state[i] = 1 if v.get('s') in (1, True) else 0
+        if 'd' in v and t in (2, 3, 4, 6, 7):
+            d = num(v.get('d'), -10000, 10000)
+            if d is None:
+                self.dim.pop(i, None)
+            else:
+                self.dim[i] = d
+        # Immer den bestätigten Zustand zurückschreiben: velib hat einen angenommenen Schreibwert schon
+        # übernommen – lehnt das Panel ab, schickt es den echten Zustand (bzw. {}) und der GX zeigt ihn wieder.
+        if t in (1, 2, 3, 4):
+            self.svc[b + 'State'] = self.state.get(i)
+        if t in (2, 3, 4, 6, 7) and i not in self.pending:
+            self.svc[b + 'Dimming'] = self.dim.get(i)
         if 'm' in v and t == 3:
             self.svc[b + 'Measurement'] = num(v.get('m'), -60, 150)
-        if t in (6, 7) and i not in self.state:
-            self.state[i] = 1
         self._status(i)
+
+    def _apply_in(self, i, v):
+        """Eingang: {"v":Wert} und/oder {"st":Status} – nur Werte setzen, nichts neu anlegen."""
+        b = '/GenericInput/%s/' % i
+        if 'v' in v:
+            val = in_value(self.ins[i], v.get('v'))
+            self.in_val[i] = val
+            self.svc[b + 'Value'] = val
+        if 'st' in v:
+            st = v.get('st')
+            if st is None:
+                st = IN_STATUS_OK                   # Panel weiß nichts -> keine Marke
+            elif small_int(st) not in (IN_STATUS_OK, IN_STATUS_FAULT, IN_STATUS_BATLOW):
+                st = IN_STATUS_FAULT                # unbekannt -> lieber als Fehler zeigen
+            self.in_st[i] = small_int(st)
+        self._in_status(i)
 
     def close(self):
         if self.timer is not None:
@@ -477,6 +714,7 @@ class SwitchService(object):
         log.info('entfernt: %s', self.svc.get_name())
         self.svc.__del__()
         self.svc = None
+        close_buses(self.buses)
 
 
 class Panel(object):
@@ -495,13 +733,21 @@ class Panel(object):
             log.warning('%s: Katalog ohne items – ignoriert', self.host)
             return
         self.cat = cat
-        self.apply_switches(cat, items)
+        try:
+            self.apply_switches(cat, items)
+        except Exception:                   # Tanks, Akkus, GPS trotzdem übernehmen
+            log.exception('%s: Schalter/Eingänge nicht übernommen', self.host)
         bat_ok = GUARD.battery_ok()
         want = {}
+        gps = 0
         for it in items[:MAX_ITEMS]:
             if isinstance(it, dict) and it.get('k') in KINDS and it.get('id') is not None:
                 if it['k'] == 'bat' and not bat_ok:
                     continue            # Batteriemonitor auf „Automatisch“ -> keine Akkus (BatGuard)
+                if it['k'] == 'gps':
+                    gps += 1
+                    if gps > MAX_GPS:
+                        continue
                 want[clean_id(it['id'])] = it
         for i in list(self.devs):
             d = self.devs[i]
@@ -522,29 +768,42 @@ class Panel(object):
                 log.exception('%s/%s: konnte nicht angelegt werden', self.host, i)
 
     def apply_switches(self, cat, items):
-        specs = []
+        """Schalter (k=sw) und Eingänge (k=in) -> ein Dienst com.victronenergy.switch.soc_<panel>."""
+        specs, ins, seen = [], [], set()
         for it in items:
-            if isinstance(it, dict) and it.get('k') == 'sw' and it.get('id') is not None:
-                sp = sw_spec(it)
-                if sp and sp['id'] not in [x['id'] for x in specs]:
-                    specs.append(sp)
-            if len(specs) >= MAX_SWITCHES:
+            if len(specs) + len(ins) >= MAX_SWITCHES:
                 break
+            if not isinstance(it, dict) or it.get('id') is None:
+                continue
+            k = it.get('k')
+            if k == 'sw':
+                sp, lst = sw_spec(it), specs
+            elif k == 'in':
+                sp, lst = in_spec(it), ins
+            else:
+                continue
+            if sp and sp['id'] not in seen:     # ids gelten für Schalter und Eingänge gemeinsam (st)
+                seen.add(sp['id'])
+                lst.append(sp)
         title = text(cat.get('name') or self.host)
-        sig = json.dumps([title, specs], sort_keys=True)
+        # Signatur nur aus dem Aufbau: Sperren ("lock") übernimmt set_access ohne Neuaufbau (sonst flackern die Karten)
+        sig = json.dumps([title, [{k: v for k, v in sp.items() if k != 'lock'} for sp in specs], ins], sort_keys=True)
         if sig != self.sw_sig:              # Aufbau geändert -> Dienst neu anlegen
             if self.sw:
                 self.sw.close()
                 self.sw = None
             self.sw_sig = sig
-            if specs:
+            if specs or ins:
                 try:
-                    self.sw = SwitchService(self.host, title, specs, self.send)
+                    self.sw = SwitchService(self.host, title, specs, ins, self.send)
                 except Exception:
-                    log.exception('%s: Schalter konnten nicht angelegt werden', self.host)
+                    log.exception('%s: Schalter/Eingänge konnten nicht angelegt werden', self.host)
                     self.sw_sig = None
         if self.sw:
-            self.sw.set_access(cat.get('ctl') is True, cat.get('vrm') is True)
+            rev = small_int(cat.get('r'))   # Katalog-Revision; ohne sie bleibt die Bedienung gesperrt
+            if rev is not None and not 0 <= rev <= 0xFFFFFFFF:
+                rev = None
+            self.sw.set_access(cat.get('ctl') is True, cat.get('vrm') is True, rev, specs)
 
     def apply_st(self, st):
         if not isinstance(st, dict):

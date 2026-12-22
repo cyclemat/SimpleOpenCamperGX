@@ -6,7 +6,11 @@ Zeigt die Werte eines [Simple Open Camper](https://github.com/cyclemat/simple-op
 Victron GX-Gerät (Cerbo GX, Ekrano, Venus GX, Raspberry Pi mit Venus OS) an – als eigene Geräte in der
 Gerätliste, auf dem GX-Display, in der Remote Console und in VRM.
 
-> **Beta** – mit einem Simulator am Cerbo GX (Venus OS v3.72) getestet, noch nicht mit einem echten Panel.
+> **⚠️ Beta – noch nicht alles getestet.** Bisher nur mit einem Simulator (PC statt Panel) an einem Cerbo GX
+> geprüft (Venus OS v3.72 und v3.90-beta21), **noch nicht mit einem echten Panel**. Geprüft ist, dass die Geräte am
+> D-Bus richtig angelegt werden und Befehle ankommen; wie Eingänge/Melder und GPS (v0.4) auf dem GX-Bildschirm
+> und in VRM aussehen, ist noch offen. v0.5 (Katalog-Revision, Sperre bei nicht erreichbaren Geräten) ist nur offline
+> getestet, noch nicht am GX. Nutzung auf eigene Gefahr – bitte Fehler als Issue melden.
 
 ## Was angezeigt wird
 
@@ -18,8 +22,14 @@ Gerätliste, auf dem GX-Display, in der Remote Console und in VRM.
 | Akkus (Bluetooth-BMS usw.) | Akku mit Ladestand, Spannung, Strom, Zellen |
 | Lichter, Zigbee- und andere Schalter | Schalterkarten (an/aus, dimmbar) auf der Schalter-Seite |
 | Heizung (z. B. Truma Combi) | Kartengruppe: Solltemperatur mit Ist-Wert, Heizstufe, Warmwasser, Energie, Lüfter |
+| Tür-/Fensterkontakte, Wasser-, Bewegungsmelder (z. B. Zigbee) | Eingänge auf der Schalter-Seite (nur Anzeige) |
+| GPS des Panels (GPS-Modul, Meshtastic, Handy) | GPS-Gerät: Position, Geschwindigkeit, Kurs – auch in VRM (Karte, Geofence) |
 
-Die Schalterkarten brauchen **Venus OS v3.70 oder neuer** (Schalter-Seite der neuen Oberfläche).
+> **Wichtig: Schalter, Heizung und Melder gehen zurzeit nur mit der Venus-OS-Beta v3.90-beta21**
+> (oder neuer; Update-Kanal „Beta“ am GX). Die nötigen Karten auf der Schalter-Seite gibt es in der normalen Venus-OS-Version
+> noch nicht bzw. nicht vollständig. Tanks, Temperaturen und Akkus gehen auch mit der normalen Version
+> (getestet mit v3.72), GPS ebenso (GPS-Geräte kennt Venus OS schon lange; getestet nur mit der Beta). Ältere Versionen zeigen Schalter und Melder einfach nicht an – der Rest funktioniert
+> trotzdem.
 
 **Akkus nur Anzeige:** Der Treiber setzt keine Ladegrenzen und kein DVCC. Ein Panel-Akku wird nie zum BMS und
 nie zum Batteriemonitor des GX: Akkus legt der Treiber **nur an, wenn unter
@@ -31,7 +41,16 @@ Panels für ESS, Generator-Start/Stopp usw. verwenden. Tanks und Temperaturen ko
 „Bedienung vom GX erlauben“ eingeschaltet ist (ab Werk aus) – sonst sind die Karten gesperrt und zeigen nur den
 Zustand. Das Panel führt jeden Befehl selbst aus, die Schutzfunktionen der Geräte bleiben aktiv. Die Karten
 erscheinen ab Werk nur am GX-Display und in der Remote Console im eigenen Netz; für VRM gibt es am Panel einen
-eigenen Schalter.
+eigenen Schalter. Schalter, die am Panel eine Rückfrage oder einen Code brauchen (z. B. Alarmanlage), meldet das
+Panel als gesperrt (`"lock": true`): Der GX zeigt sie nur an und lehnt jeden Befehl ab, weil er keine Rückfrage
+stellen kann. Ist ein Gerät am Panel gerade nicht erreichbar (z. B. Zigbee-Lampe offline), ist seine Karte
+ebenfalls gesperrt, bis das Panel wieder einen Zustand meldet.
+
+**Eingänge und Melder:** Kontakte und Melder erscheinen am GX als Eingänge (GenericInput) – nur Anzeige, der GX
+kann daran nichts verstellen. Zustände stehen als Text da (Zu/Offen, OK/Alarm, Ja/Nein …). Meldet das Panel eine
+schwache Melder-Batterie, zeigt der GX „Sensor battery low“; ohne gültigen Wert oder wenn das Panel weg ist,
+„Fault“. Ohne Gruppe landen Eingänge und Schalter des Panels auf einer gemeinsamen Karte, mit Gruppe je Gruppe
+auf einer eigenen.
 
 ## Installation mit dem PackageManager (empfohlen)
 
@@ -66,37 +85,108 @@ Entfernen: `/data/SimpleOpenCamperGX/setup uninstall` (oder im PackageManager **
 
 Im Web-Editor des Panels: Reiter **Victron** → Karte **An Victron GX senden** → „Werte an den GX senden (Beta)“
 einschalten und auswählen, welche Tanks, Fühler und Akkus erscheinen sollen (Panel-Firmware ab 0.2.56).
-Schalter und Heizung kommen mit einer späteren Panel-Version. Das Panel nutzt dafür seine vorhandene Verbindung zum MQTT-Broker des
+Schalter, Heizung und Melder kommen mit einer späteren Panel-Version. Das Panel nutzt dafür seine vorhandene Verbindung zum MQTT-Broker des
 GX (Port 1883). Am GX muss MQTT eingeschaltet sein:
 *Einstellungen → Dienste → MQTT (unverschlüsselt)*.
 
 Fällt das Panel aus, zeigt der GX die Geräte nach 90 Sekunden als „nicht verbunden“. Schaltet man das Senden am
 Panel aus, verschwinden sie.
 
+## Ohne Panel testen (Simulator)
+
+Mit dem Simulator `tools/sim_panel.py` kann man den Treiber ausprobieren, **ohne ein Panel zu haben** – oder
+prüfen, ob am GX alles richtig erscheint, bevor man das echte Panel verbindet. Der Simulator ist ein kleines
+Python-Programm für den PC (Windows, Linux, macOS), das sich wie ein Panel verhält: Es meldet sich am MQTT-Broker
+des GX an, schickt einen Katalog und danach laufend Werte, genau wie es das Panel tut.
+
+**Voraussetzungen**
+
+- Python 3 auf dem PC (keine Zusatzpakete nötig).
+- Der PC erreicht den GX im Netz (gleiches WLAN/LAN oder per VPN wie Tailscale).
+- Am GX ist der MQTT-Zugang an: *Einstellungen → Dienste/Integrationen → MQTT-Zugriff (Klartext, Port 1883)*.
+- Der Treiber SimpleOpenCamperGX ist auf dem GX installiert (siehe oben).
+
+**Starten**
+
+Die Datei `tools/sim_panel.py` aus diesem Repo herunterladen (oder das Repo klonen), dann in einer
+Eingabeaufforderung bzw. einem Terminal:
+
+```sh
+python tools/sim_panel.py <IP des GX>              # 5 Minuten Werte senden
+python tools/sim_panel.py <IP des GX> 15           # 15 Minuten
+python tools/sim_panel.py <IP des GX> --ohne-gps   # ohne Test-GPS-Position
+python tools/sim_panel.py <IP des GX> --weg        # Test-Geräte wieder entfernen
+```
+
+**Was passiert**
+
+Am GX erscheinen dann (Geräteliste, Übersicht und Schalter-Seite):
+
+| Testgerät | Am GX |
+|---|---|
+| Frischwasser, Abwasser, Gas | Tanks mit langsam wechselndem Füllstand |
+| Innen, Kühlschrank | Temperaturfühler (Innen mit Luftfeuchte) |
+| Testakku (4 Zellen) | Akku – nur, wenn der Batteriemonitor des GX fest gewählt ist |
+| GPS Panel | GPS-Gerät mit einer **Testposition** (fährt im Kreis) |
+| Licht Küche, Licht Wohnraum (dimmbar), Wasserpumpe | Schalterkarten (ab Venus OS v3.90-beta21) |
+| Truma Combi | Kartengruppe: Raumtemperatur, Heizstufe, Warmwasser, Energie, Lüfter (ab Venus OS v3.90-beta21) |
+| Alarmanlage | gesperrter Schalter – nur Anzeige |
+| Tür, Fenster, Wassermelder, Bewegung, Außen, Feuchte | Eingänge (ab Venus OS v3.90-beta21), wechseln von selbst |
+
+Schaltet man am GX eine Karte (z. B. Licht Küche), schreibt der Simulator „Befehl vom GX ausgeführt“ und meldet
+den neuen Zustand zurück – so lässt sich der ganze Weg GX → Panel → GX prüfen. Beim gesperrten Schalter
+„Alarmanlage“ darf nichts ankommen.
+
+**Optionen**
+
+| Option | Wirkung |
+|---|---|
+| `<Minuten>` | so lange Werte senden (Standard 5) |
+| `--nur-anzeigen` | Bedienung vom GX gesperrt (wie Panel-Einstellung aus) – alle Karten nur Anzeige |
+| `--vrm` | Karten auch in VRM/Fernoberflächen zeigen (sonst nur GX-Display und Remote Console im LAN) |
+| `--ohne-gps` | kein Test-GPS – sonst kann die Testposition in VRM (Karte, Verlauf) auftauchen |
+| `--weg` | Katalog löschen: alle Test-Geräte verschwinden vom GX |
+
+**Hinweise**
+
+- Nach dem Ende bleiben die Test-Geräte am GX stehen und zeigen nach 90 s „nicht verbunden“; mit `--weg` sind
+  sie wieder weg.
+- Bricht die Verbindung ab (WLAN, VPN), verbindet sich der Simulator selbst neu.
+- Der Simulator heißt am GX „Simulator“ (Panel-Kennung `simpanel`) und stört ein echtes Panel nicht.
+- Die GPS-Position ist eine **erfundene Testposition** in der Mitte Deutschlands. Wer VRM nutzt, startet besser
+  mit `--ohne-gps`.
+
+## Node-RED
+
+Auf GX-Geräten mit Node-RED (Venus OS „Large“) lassen sich die Werte weiterverwenden: Tanks, Temperaturen, Akkus
+und GPS erscheinen in den normalen Victron-Bausteinen (tank, temperature, battery, gps), Schalter im Baustein
+„switch“ (schalten nur, wenn am Panel „Bedienung vom GX erlauben“ an ist). Für Eingänge/Melder gibt es dort noch
+keine Auswahl – lesen über den Baustein „custom“ (D-Bus-Pfad z. B. `/GenericInput/i1/Value`) oder per MQTT am
+Broker des GX (`soc/<panel>/st`). *(ungetestet)*
+
 ## Technik
 
 - Dienst `SimpleOpenCamperGX` (Python 3, läuft unter `/service`), Protokoll in `/var/log/SimpleOpenCamperGX`.
 - MQTT-Topics (Panel → GX):
-  - `soc/<panel>/cat` – Katalog (retained): welche Geräte, Namen, Art, Fassungsvermögen
-  - `soc/<panel>/st` – Werte (nur Geänderte, regelmäßig alle)
+  - `soc/<panel>/cat` – Katalog (retained): welche Geräte, Namen, Art, Fassungsvermögen; Art `k` = `tank`,
+    `temp`, `bat`, `sw` (Schalter, optional `"lock": true`) oder `in` (Eingang: `t` 0 Zustand mit `labels`,
+    1 Wert, 2 Wert mit Balken `min`/`max`, 3 Temperatur; dazu `g` Gruppe, optional `unit`, `dec`, `pl`).
+    Höchstens 32 Einträge je Panel. Oben `"ctl"` (Bedienung erlaubt), `"vrm"` (auch in VRM zeigen) und `"r"`
+    (Revision des Katalogs). Stufenschalter (`t` 4) mit mehr als 7 Stufen zeigt der GX als Schieberegler.
+  - `soc/<panel>/st` – Werte (nur Geänderte, regelmäßig alle); Schalter `{"s":0|1,"d":Wert,"m":Istwert}`
+    (`{}` = Gerät nicht erreichbar, Karte gesperrt),
+    Eingänge `{"v":Wert,"st":Status}` (Status 0 OK, 1 Fehler, 2 Batterie schwach),
+    GPS `{"lat","lon","alt","kmh","crs","sat","fix"}` (`k` `gps`, je Panel eins; ohne Panel kein Fix)
   - `soc/<panel>/hb` – Lebenszeichen alle 30 s
-- MQTT-Topic (GX → Panel): `soc/<panel>/set` – Befehl `{"id":…,"s":0|1}` (an/aus) oder `{"id":…,"d":Wert}`
-  (Dimmen, Sollwert, Auswahl), nie retained; Schieberegler höchstens alle 0,3 s
+- MQTT-Topic (GX → Panel): `soc/<panel>/set` – Befehl `{"id":…,"s":0|1,"r":…}` (an/aus) oder
+  `{"id":…,"d":Wert,"r":…}` (Dimmen, Sollwert, Auswahl), nie retained; Schieberegler höchstens alle 0,3 s.
+  `r` ist die Revision des Katalogs, zu dem die Karte gehört – das Panel lehnt Befehle zu einem veralteten
+  Katalog ab (eine Nummer kann inzwischen zu einem anderen Gerät gehören). Panel-Firmware ohne `r`: Karten
+  bleiben gesperrt.
 - D-Bus-Dienste `com.victronenergy.tank|temperature|battery.soc_<panel>_<id>` und ein
-  `com.victronenergy.switch.soc_<panel>` mit allen Schalterkarten, Produktname
+  `com.victronenergy.switch.soc_<panel>` mit allen Schalterkarten und Eingängen, Produktname
   „Simple Open Camper“. Das Panel liest Dienste mit diesem Namen nicht zurück (kein Daten-Kreislauf).
 - Nutzt `velib_python` (MIT) und `paho-mqtt`, beide gehören zu Venus OS.
-
-### Test ohne Panel
-
-`tools/sim_panel.py` (Python 3 auf dem PC, keine Zusatzpakete) spielt ein Panel mit drei Tanks, zwei Fühlern und
-einem Akku, dazu zwei Lichter, eine Wasserpumpe und eine Truma-Heizung. Befehle vom GX führt er aus
-(`--nur-anzeigen` sperrt das Bedienen, `--vrm` zeigt die Karten auch in VRM):
-
-```sh
-python tools/sim_panel.py <IP des GX> 5      # 5 Minuten Werte senden
-python tools/sim_panel.py <IP des GX> --weg  # Test-Geräte wieder entfernen
-```
 
 ## Lizenz
 

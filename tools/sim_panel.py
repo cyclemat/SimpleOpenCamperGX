@@ -5,7 +5,7 @@
 Schickt erfundene Werte an den MQTT-Broker eines GX (ohne Panel, ohne Zusatzpakete) und führt
 Befehle vom GX (soc/<panel>/set) aus – wie ein echtes Panel mit „Bedienung vom GX erlauben“.
 
-  python sim_panel.py <GX-Adresse> [Minuten] [--nur-anzeigen] [--vrm]
+  python sim_panel.py <GX-Adresse> [Minuten] [--nur-anzeigen] [--vrm] [--ohne-gps]
   python sim_panel.py <GX-Adresse> --weg      Katalog löschen (Test-Geräte verschwinden)
 """
 import json
@@ -72,7 +72,7 @@ class Mqtt(object):
                 break
             data = self.sock.recv(4096)
             if not data:
-                raise SystemExit('Verbindung zum GX getrennt')
+                raise ConnectionError('Verbindung zum GX getrennt')
             self.buf += data
             while len(self.buf) >= 2:
                 mult, ln, i = 1, 0, 1
@@ -101,14 +101,18 @@ WATER = ['Aus', 'Eco 40 °C', 'Heiß 60 °C', 'Boost']
 ENERGY = ['Gas', 'Elektro 900 W', 'Elektro 1800 W', 'Mix 900 W', 'Mix 1800 W']
 
 
+REV = 4711     # Katalog-Revision "r": der Treiber schickt sie in jedem Befehl zurück
+
+
 def catalog(ctl, vrm):
-    return {'v': 1, 'name': 'Simulator', 'ctl': ctl, 'vrm': vrm, 'items': [
+    return {'v': 1, 'name': 'Simulator', 'ctl': ctl, 'vrm': vrm, 'r': REV, 'items': [
         {'id': 'w1', 'k': 'tank', 'n': 'Frischwasser', 'fluid': 1, 'cap': 100},
         {'id': 'w2', 'k': 'tank', 'n': 'Abwasser', 'fluid': 2, 'cap': 80},
         {'id': 'g1', 'k': 'tank', 'n': 'Gas', 'fluid': 8, 'cap': 11},
         {'id': 't1', 'k': 'temp', 'n': 'Innen', 'tt': 3},
         {'id': 't2', 'k': 'temp', 'n': 'Kühlschrank', 'tt': 1},
         {'id': 'b1', 'k': 'bat', 'n': 'Testakku', 'cells': 4, 'cap': 200},
+        {'id': 'gps', 'k': 'gps', 'n': 'GPS Panel'},
         # Schalterkarten
         {'id': 'l1', 'k': 'sw', 't': 1, 'n': 'Licht Küche', 'g': 'Licht'},
         {'id': 'l2', 'k': 'sw', 't': 2, 'n': 'Licht Wohnraum', 'g': 'Licht'},
@@ -119,12 +123,24 @@ def catalog(ctl, vrm):
         {'id': 'h2', 'k': 'sw', 't': 6, 'n': 'Heizstufe', 'g': 'Truma Combi', 'labels': MODES},
         {'id': 'h3', 'k': 'sw', 't': 6, 'n': 'Warmwasser', 'g': 'Truma Combi', 'labels': WATER},
         {'id': 'h4', 'k': 'sw', 't': 6, 'n': 'Energie', 'g': 'Truma Combi', 'labels': ENERGY},
-        {'id': 'h5', 'k': 'sw', 't': 4, 'n': 'Lüfter', 'g': 'Truma Combi', 'max': 10},
+        {'id': 'h5', 'k': 'sw', 't': 4, 'n': 'Lüfter', 'g': 'Truma Combi', 'max': 5},   # Stufen 1..max, Karte höchstens 7
+        # gesperrter Schalter (am Panel mit Code/Rückfrage) – am GX nur Anzeige
+        {'id': 'a1', 'k': 'sw', 't': 1, 'n': 'Alarmanlage', 'g': 'Sicherheit', 'lock': True},
+        # Eingänge/Melder (GenericInput, nur Anzeige; geprüft mit Venus OS v3.90-beta21)
+        {'id': 'i1', 'k': 'in', 't': 0, 'n': 'Tür Eingang', 'g': 'Melder', 'labels': ['Zu', 'Offen']},
+        {'id': 'i2', 'k': 'in', 't': 0, 'n': 'Fenster Bad', 'g': 'Melder', 'labels': ['/closed', '/open']},
+        {'id': 'i3', 'k': 'in', 't': 0, 'n': 'Wassermelder', 'g': 'Melder', 'labels': ['/ok', '/alarm']},
+        {'id': 'i4', 'k': 'in', 't': 0, 'n': 'Bewegung', 'g': 'Melder', 'labels': ['/no', '/yes'],
+         'pl': 'Bewegung / Motion'},
+        {'id': 'i5', 'k': 'in', 't': 3, 'n': 'Außen', 'g': 'Melder', 'min': -20, 'max': 40, 'dec': 1},
+        {'id': 'i6', 'k': 'in', 't': 2, 'n': 'Feuchte Bad', 'g': 'Melder', 'unit': '%', 'min': 0, 'max': 100},
     ]}
 
 
 SW = {'l1': {'s': 0}, 'l2': {'s': 1, 'd': 40}, 'p1': {'s': 0},
-      'h1': {'s': 1, 'd': 21.0}, 'h2': {'d': 1}, 'h3': {'d': 1}, 'h4': {'d': 0}, 'h5': {'s': 1, 'd': 3}}
+      'h1': {'s': 1, 'd': 21.0}, 'h2': {'d': 1}, 'h3': {'d': 1}, 'h4': {'d': 0}, 'h5': {'s': 1, 'd': 3},
+      'a1': {'s': 1}}
+LOCKED = ('a1',)
 
 
 def values(t):
@@ -145,11 +161,29 @@ def values(t):
     for i, v in SW.items():
         st[i] = dict(v)
     st['h1']['m'] = room
+    # GPS: langsame Runde um einen Punkt (Testposition, keine echte)
+    st['gps'] = {'lat': round(51.0 + 0.001 * math.sin(t / 60.0), 6),
+                 'lon': round(10.0 + 0.0015 * math.cos(t / 60.0), 6),
+                 'alt': 210.0, 'kmh': 12.0, 'crs': round((t * 6) % 360), 'sat': 9, 'fix': 1}
+    # Melder mit wechselnden Zuständen
+    st['i1'] = {'v': int(t // 20) % 2}                         # Tür alle 20 s auf/zu
+    st['i2'] = {'v': 1 if (t % 90) < 30 else 0}                 # Fenster 30 s von 90 s offen
+    wet = (t % 120) >= 100                                      # Wassermelder 20 s von 120 s Alarm
+    st['i3'] = {'v': 1 if wet else 0, 'st': 2 if (t % 240) >= 180 else 0}   # zeitweise Batterie schwach
+    st['i4'] = {'v': 1 if (t % 15) < 5 else 0}                  # Bewegung
+    st['i5'] = {'v': round(8 + 4 * math.sin(t / 80.0), 1)}
+    st['i6'] = {'v': round(60 + 20 * math.sin(t / 40.0))}
     return st
 
 
 def do_set(cmd):
     i = cmd.get('id')
+    if cmd.get('r') != REV:
+        print('  abgelehnt (Katalog-Revision passt nicht):', cmd)
+        return
+    if i in LOCKED:
+        print('  FEHLER: Befehl für gesperrten Schalter angekommen (Treiber hätte ihn ablehnen müssen):', cmd)
+        return
     if i not in SW:
         print('  unbekannter Befehl', cmd)
         return
@@ -175,6 +209,8 @@ def main():
     mins = float(args[0]) if args else 5
     ctl = '--nur-anzeigen' not in sys.argv
     cat = catalog(ctl, '--vrm' in sys.argv)
+    if '--ohne-gps' in sys.argv:        # keine Testposition (landet sonst evtl. in VRM)
+        cat['items'] = [it for it in cat['items'] if it.get('k') != 'gps']
     m.pub(base + 'cat', cat, retain=True)
     m.sub(base + 'set')
     print('Katalog gesendet (%d Einträge, Bedienung vom GX %s), %g min ...'
@@ -184,20 +220,36 @@ def main():
     while time.time() - t0 < mins * 60:
         t = time.time() - t0
         changed = False
-        for topic, payload in m.poll(0.5):
-            if topic == base + 'set':
-                try:
-                    do_set(json.loads(payload.decode('utf-8')))
-                    changed = True
-                except ValueError:
-                    pass
-        if changed or t - last_st >= 5:
-            m.pub(base + 'st', values(t))
-            last_st = t
-        if t - last_hb >= 30:
-            m.pub(base + 'hb', b'1')
-            m.ping()
-            last_hb = t
+        try:
+            for topic, payload in m.poll(0.5):
+                if topic == base + 'set':
+                    try:
+                        do_set(json.loads(payload.decode('utf-8')))
+                        changed = True
+                    except ValueError:
+                        pass
+            st = values(t)
+            if '--ohne-gps' in sys.argv:
+                st.pop('gps', None)
+            if changed or t - last_st >= 5:
+                m.pub(base + 'st', st)
+                last_st = t
+            if t - last_hb >= 30:
+                m.pub(base + 'hb', b'1')
+                m.ping()
+                last_hb = t
+        except (OSError, ConnectionError) as e:
+            # Verbindung weg (z. B. Tailscale/WLAN kurz unterbrochen): neu verbinden, Katalog/Abo erneuern
+            print('Verbindung getrennt (%s) – verbinde neu ...' % e)
+            time.sleep(3)
+            try:
+                m = Mqtt(gx)
+                m.pub(base + 'cat', cat, retain=True)
+                m.sub(base + 'set')
+                last_hb = last_st = -100
+                print('wieder verbunden')
+            except OSError as e2:
+                print('noch nicht erreichbar (%s)' % e2)
     print('fertig (Katalog bleibt; Geräte zeigen nach 90 s „nicht verbunden“).')
 
 

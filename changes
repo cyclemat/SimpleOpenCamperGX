@@ -1,3 +1,41 @@
+v0.5 (2026-12-22)
+	Neu: Katalog-Revision "r" – jeder Befehl an das Panel nennt den Katalog, zu dem die Karte gehört; das Panel
+	lehnt Befehle zu einem veralteten Katalog ab (nie das falsche Gerät schalten). Panel-Firmware ohne "r":
+	Karten bleiben gesperrt.
+	Behoben: Ein abgelehnter Befehl blieb am GX stehen (z. B. Lampe offline, am GX "An" getippt). Der Treiber
+	schreibt nach jeder Panel-Nachricht den bestätigten Zustand zurück; ein Gerät ohne Zustand ({}) ist gesperrt.
+	Behoben: Stufenschalter mit mehr als 7 Stufen (die Karte zeigt nur 7) werden Schieberegler; Stufe 0 wird
+	abgelehnt (Stufen sind 1-basiert). Kanäle in einer Gruppe zeigten "<Panel> | <Name>".
+	Behoben: Eine geänderte Sperre ("lock") baute den ganzen Schalterdienst neu auf (Karten flackerten); beim
+	Neuaufbau blieben D-Bus-Verbindungen offen. Ein Katalog mit "t":1e999 brach die Übernahme ab.
+	New: catalogue revision "r" – every command to the panel names the catalogue its card belongs to; the panel
+	rejects commands for an outdated catalogue (never switch the wrong device). Panel firmware without "r":
+	cards stay locked.
+	Fixed: a rejected command stayed on the GX (e.g. lamp offline, "On" tapped on the GX). The driver writes
+	back the confirmed state after every panel message; a device without state ({}) is locked.
+	Fixed: stepped switches with more than 7 steps (the card shows only 7) become sliders; step 0 is rejected
+	(steps are 1-based). Channels in a group showed "<panel> | <name>".
+	Fixed: a changed lock rebuilt the whole switch service (cards flickered); rebuilding left D-Bus connections
+	open. A catalogue with "t":1e999 aborted the update.
+
+v0.4 (2026-12-22)
+	Neu: GPS des Panels als GPS-Gerät am GX (k "gps", Position, Geschwindigkeit, Kurs, Höhe, Satelliten) – auch für
+	VRM (Karte, Geofence). Eine eigene GPS-Maus des GX hat Vorrang, solange sie einen Fix hat. Ohne Panel kein Fix.
+	New: the panel's GPS as a GPS device on the GX (k "gps") – also for VRM (map, geofence). A GPS receiver of the
+	GX itself takes precedence while it has a fix. Without the panel: no fix.
+	Hinweis: Schalter, Heizung und Melder gehen zurzeit nur mit der Venus-OS-Beta v3.90-beta21 (oder neuer).
+	Neu: Eingänge und Melder (k "in") als GenericInput am GX, nur Anzeige (ab Venus OS v3.90-beta21) – z. B. Tür- und
+	Fensterkontakte, Wasser- und Bewegungsmelder (Zustandstexte wie Zu/Offen), Temperatur- und Prozentwerte.
+	Schwache Melder-Batterie oder Fehler zeigt der GX als Marke; ohne gültigen Wert oder ohne Panel „Fehler“.
+	Neu: Schalter mit "lock": true werden am GX nur angezeigt, nie bedient (für Panel-Schalter mit Rückfrage
+	oder Code). Simulator mit Meldern und gesperrtem Schalter.
+	Note: switches, heater and sensors currently only work with the Venus OS beta v3.90-beta21 (or newer).
+	New: inputs and sensors (k "in") as GenericInput on the GX, display only (Venus OS v3.90-beta21 or newer) – e.g. door and
+	window contacts, water and motion sensors (state texts like closed/open), temperature and percentage values.
+	A weak sensor battery or a fault is shown as a badge on the GX; without a valid value or without the panel
+	"Fault". New: switches with "lock": true are only shown on the GX, never operated (for panel switches with
+	confirmation or code). Simulator with sensors and a locked switch.
+
 v0.3 (2026-12-22)
 	Behoben: Akkus werden nur angelegt, wenn der Batteriemonitor am GX fest gewählt ist (nicht „Automatisch“) –
 	sonst hätte der GX den Panel-Akku als Batteriemonitor wählen können. Temperaturart „Akku“ (0) kam als
