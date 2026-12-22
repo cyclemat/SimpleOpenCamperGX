@@ -1,3 +1,11 @@
+v0.2 (2026-12-22)
+	Neu: Schalterkarten (com.victronenergy.switch, ab Venus OS v3.70): Schalter, Dimmer, Solltemperatur,
+	Auswahlliste, Stufenschalter, Schieberegler – z. B. Lichter, Zigbee-Schalter, Truma-Heizung. Bedienen vom GX
+	nur, wenn das Panel es erlaubt (soc/<panel>/set). Simulator mit Schaltern und Heizung.
+	New: switch cards (com.victronenergy.switch, Venus OS v3.70+): toggle, dimmer, temperature setpoint, dropdown,
+	stepped switch, slider – e.g. lights, Zigbee switches, Truma heater. Control from the GX only when the panel
+	allows it (soc/<panel>/set). Simulator with switches and heater.
+
 v0.1 (2026-12-22)
 	Erste Fassung (Beta): Tanks/Gas, Temperaturen und Akkus eines Simple-Open-Camper-Panels
 	werden am GX angezeigt (nur Anzeige, keine Ladegrenzen/DVCC).

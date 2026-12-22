@@ -16,10 +16,20 @@ Gerätliste, auf dem GX-Display, in der Remote Console und in VRM.
 | Gasflaschen (Mopeka, Rotarex …) | Tank „LPG“ |
 | Temperatur- und Feuchtefühler | Temperaturfühler (Innenraum, Kühlschrank, außen …) |
 | Akkus (Bluetooth-BMS usw.) | Akku mit Ladestand, Spannung, Strom, Zellen |
+| Lichter, Zigbee- und andere Schalter | Schalterkarten (an/aus, dimmbar) auf der Schalter-Seite |
+| Heizung (z. B. Truma Combi) | Kartengruppe: Solltemperatur mit Ist-Wert, Heizstufe, Warmwasser, Energie, Lüfter |
 
-**Nur Anzeige:** Der Treiber setzt keine Ladegrenzen, kein DVCC und schaltet nichts. Ein Panel-Akku wird nie
-zum BMS und übernimmt nicht deinen Batteriemonitor, solange dieser unter
+Die Schalterkarten brauchen **Venus OS v3.70 oder neuer** (Schalter-Seite der neuen Oberfläche).
+
+**Akkus nur Anzeige:** Der Treiber setzt keine Ladegrenzen und kein DVCC. Ein Panel-Akku wird nie zum BMS und
+übernimmt nicht deinen Batteriemonitor, solange dieser unter
 *Einstellungen → Systemeinstellungen → Batteriemonitor* fest gewählt ist (nicht „Automatisch“).
+
+**Bedienen vom GX:** Schalter und Heizung lassen sich am GX nur bedienen, wenn am Panel
+„Bedienung vom GX erlauben“ eingeschaltet ist (ab Werk aus) – sonst sind die Karten gesperrt und zeigen nur den
+Zustand. Das Panel führt jeden Befehl selbst aus, die Schutzfunktionen der Geräte bleiben aktiv. Die Karten
+erscheinen ab Werk nur am GX-Display und in der Remote Console im eigenen Netz; für VRM gibt es am Panel einen
+eigenen Schalter.
 
 ## Installation mit dem PackageManager (empfohlen)
 
@@ -67,14 +77,18 @@ Panel aus, verschwinden sie.
   - `soc/<panel>/cat` – Katalog (retained): welche Geräte, Namen, Art, Fassungsvermögen
   - `soc/<panel>/st` – Werte (nur Geänderte, regelmäßig alle)
   - `soc/<panel>/hb` – Lebenszeichen alle 30 s
-- D-Bus-Dienste `com.victronenergy.tank|temperature|battery.soc_<panel>_<id>`, Produktname
+- MQTT-Topic (GX → Panel): `soc/<panel>/set` – Befehl `{"id":…,"s":0|1}` (an/aus) oder `{"id":…,"d":Wert}`
+  (Dimmen, Sollwert, Auswahl), nie retained; Schieberegler höchstens alle 0,3 s
+- D-Bus-Dienste `com.victronenergy.tank|temperature|battery.soc_<panel>_<id>` und ein
+  `com.victronenergy.switch.soc_<panel>` mit allen Schalterkarten, Produktname
   „Simple Open Camper“. Das Panel liest Dienste mit diesem Namen nicht zurück (kein Daten-Kreislauf).
 - Nutzt `velib_python` (MIT) und `paho-mqtt`, beide gehören zu Venus OS.
 
 ### Test ohne Panel
 
 `tools/sim_panel.py` (Python 3 auf dem PC, keine Zusatzpakete) spielt ein Panel mit drei Tanks, zwei Fühlern und
-einem Akku:
+einem Akku, dazu zwei Lichter, eine Wasserpumpe und eine Truma-Heizung. Befehle vom GX führt er aus
+(`--nur-anzeigen` sperrt das Bedienen, `--vrm` zeigt die Karten auch in VRM):
 
 ```sh
 python tools/sim_panel.py <IP des GX> 5      # 5 Minuten Werte senden

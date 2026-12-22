@@ -16,10 +16,19 @@ the GX display, in the Remote Console and in VRM.
 | Gas bottles (Mopeka, Rotarex …) | Tank "LPG" |
 | Temperature and humidity sensors | Temperature sensor (room, fridge, outdoor …) |
 | Batteries (Bluetooth BMS etc.) | Battery with state of charge, voltage, current, cells |
+| Lights, Zigbee and other switches | Switch cards (on/off, dimmable) on the switch pane |
+| Heater (e.g. Truma Combi) | Card group: setpoint with actual value, heating level, hot water, energy, fan |
 
-**Display only:** the driver sets no charge limits, no DVCC and switches nothing. A panel battery never becomes
-the BMS and does not take over your battery monitor as long as that one is selected explicitly under
+Switch cards need **Venus OS v3.70 or newer** (switch pane of the new GUI).
+
+**Batteries display only:** the driver sets no charge limits and no DVCC. A panel battery never becomes the BMS
+and does not take over your battery monitor as long as that one is selected explicitly under
 *Settings → System setup → Battery monitor* (not "Automatic").
+
+**Control from the GX:** switches and heater can only be operated on the GX when "Allow control from the GX" is
+switched on at the panel (off by default) – otherwise the cards are locked and only show the state. The panel
+executes every command itself, the devices' protections stay active. By default the cards only appear on the GX
+display and in the Remote Console on the local network; VRM has its own switch on the panel.
 
 ## Install with PackageManager (recommended)
 
@@ -66,14 +75,18 @@ the panel removes them.
   - `soc/<panel>/cat` – catalogue (retained): which devices, names, kind, capacity
   - `soc/<panel>/st` – values (changes only, everything at regular intervals)
   - `soc/<panel>/hb` – heartbeat every 30 s
-- D-Bus services `com.victronenergy.tank|temperature|battery.soc_<panel>_<id>`, product name
+- MQTT topic (GX → panel): `soc/<panel>/set` – command `{"id":…,"s":0|1}` (on/off) or `{"id":…,"d":value}`
+  (dimming, setpoint, selection), never retained; sliders at most every 0.3 s
+- D-Bus services `com.victronenergy.tank|temperature|battery.soc_<panel>_<id>` and one
+  `com.victronenergy.switch.soc_<panel>` holding all switch cards, product name
   "Simple Open Camper". The panel never reads services with this name back (no data loop).
 - Uses `velib_python` (MIT) and `paho-mqtt`, both part of Venus OS.
 
 ### Test without a panel
 
 `tools/sim_panel.py` (Python 3 on a PC, no extra packages) plays a panel with three tanks, two sensors and one
-battery:
+battery, plus two lights, a water pump and a Truma heater. It executes commands from the GX
+(`--nur-anzeigen` locks control, `--vrm` also shows the cards in VRM):
 
 ```sh
 python tools/sim_panel.py <GX IP> 5       # send values for 5 minutes
