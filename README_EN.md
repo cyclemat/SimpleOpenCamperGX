@@ -182,6 +182,15 @@ them with the "custom" node (D-Bus path e.g. `/GenericInput/i1/Value`) or via MQ
   "Simple Open Camper". The panel never reads services with this name back (no data loop).
 - Uses `velib_python` (MIT) and `paho-mqtt`, both part of Venus OS.
 
+## ❤ Support & donations
+
+This project is built in my spare time. If it helps you, I'm happy about a coffee:
+
+**[☕ PayPal – support CycleMat](https://paypal.me/cyclemat)**
+
+**Hardware helps just as much:** I can only add and test new devices when I have them here:
+**[🎁 My wish list on Amazon](https://www.amazon.de/hz/wishlist/ls/V9DTDQH5OGB7)**
+
 ## License
 
 PolyForm Noncommercial 1.0.0 – same as Simple Open Camper (see [LICENSE](LICENSE)).

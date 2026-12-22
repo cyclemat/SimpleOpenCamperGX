@@ -188,6 +188,15 @@ Broker des GX (`soc/<panel>/st`). *(ungetestet)*
   „Simple Open Camper“. Das Panel liest Dienste mit diesem Namen nicht zurück (kein Daten-Kreislauf).
 - Nutzt `velib_python` (MIT) und `paho-mqtt`, beide gehören zu Venus OS.
 
+## ❤ Support & Spenden
+
+Das Projekt entsteht in der Freizeit. Wenn es dir hilft, freue ich mich über einen Kaffee:
+
+**[☕ PayPal – CycleMat unterstützen](https://paypal.me/cyclemat)**
+
+**Hardware hilft genauso:** Neue Geräte kann ich nur einbauen und testen, wenn ich sie hier habe:
+**[🎁 Meine Wunschliste bei Amazon](https://www.amazon.de/hz/wishlist/ls/V9DTDQH5OGB7)**
+
 ## Lizenz
 
 PolyForm Noncommercial 1.0.0 – wie Simple Open Camper (siehe [LICENSE](LICENSE)).
