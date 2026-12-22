@@ -1,3 +1,11 @@
+v0.3 (2026-12-22)
+	Behoben: Akkus werden nur angelegt, wenn der Batteriemonitor am GX fest gewählt ist (nicht „Automatisch“) –
+	sonst hätte der GX den Panel-Akku als Batteriemonitor wählen können. Temperaturart „Akku“ (0) kam als
+	„Allgemein“ an.
+	Fixed: batteries are only created when the GX battery monitor is selected explicitly (not "Automatic") –
+	otherwise the GX could have picked the panel battery as battery monitor. Temperature type "battery" (0)
+	arrived as "generic".
+
 v0.2 (2026-12-22)
 	Neu: Schalterkarten (com.victronenergy.switch, ab Venus OS v3.70): Schalter, Dimmer, Solltemperatur,
 	Auswahlliste, Stufenschalter, Schieberegler – z. B. Lichter, Zigbee-Schalter, Truma-Heizung. Bedienen vom GX

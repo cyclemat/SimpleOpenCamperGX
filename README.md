@@ -22,8 +22,10 @@ Gerätliste, auf dem GX-Display, in der Remote Console und in VRM.
 Die Schalterkarten brauchen **Venus OS v3.70 oder neuer** (Schalter-Seite der neuen Oberfläche).
 
 **Akkus nur Anzeige:** Der Treiber setzt keine Ladegrenzen und kein DVCC. Ein Panel-Akku wird nie zum BMS und
-übernimmt nicht deinen Batteriemonitor, solange dieser unter
-*Einstellungen → Systemeinstellungen → Batteriemonitor* fest gewählt ist (nicht „Automatisch“).
+nie zum Batteriemonitor des GX: Akkus legt der Treiber **nur an, wenn unter
+*Einstellungen → Systemeinstellungen → Batteriemonitor* ein Gerät fest gewählt ist** (oder „Kein Batteriemonitor“).
+Steht dort „Automatisch“ (Werkseinstellung), erscheinen keine Panel-Akkus – sonst könnte der GX den Ladestand des
+Panels für ESS, Generator-Start/Stopp usw. verwenden. Tanks und Temperaturen kommen trotzdem an.
 
 **Bedienen vom GX:** Schalter und Heizung lassen sich am GX nur bedienen, wenn am Panel
 „Bedienung vom GX erlauben“ eingeschaltet ist (ab Werk aus) – sonst sind die Karten gesperrt und zeigen nur den
@@ -62,8 +64,9 @@ Entfernen: `/data/SimpleOpenCamperGX/setup uninstall` (oder im PackageManager **
 
 ## Panel einrichten
 
-Im Web-Editor des Panels: **Einstellungen → Victron Cerbo → An den GX senden** einschalten und auswählen, welche
-Tanks, Fühler und Akkus erscheinen sollen. Das Panel nutzt dafür seine vorhandene Verbindung zum MQTT-Broker des
+Im Web-Editor des Panels: Reiter **Victron** → Karte **An Victron GX senden** → „Werte an den GX senden (Beta)“
+einschalten und auswählen, welche Tanks, Fühler und Akkus erscheinen sollen (Panel-Firmware ab 0.2.56).
+Schalter und Heizung kommen mit einer späteren Panel-Version. Das Panel nutzt dafür seine vorhandene Verbindung zum MQTT-Broker des
 GX (Port 1883). Am GX muss MQTT eingeschaltet sein:
 *Einstellungen → Dienste → MQTT (unverschlüsselt)*.
 

@@ -12,8 +12,10 @@
 #   soc/<host>/hb    Lebenszeichen (beliebiger Inhalt), spätestens alle 30 s
 #
 # Sicherheit: Dieser Treiber schreibt NIE Ladegrenzen oder Steuerpfade (/Info/*, /Io/*).
-# Ein S.O.C.-Akku wird damit nie BMS für DVCC und übernimmt nicht den Batteriemonitor,
-# solange dieser in den Einstellungen fest gewählt ist.
+# Ein S.O.C.-Akku wird damit nie BMS für DVCC. Damit er auch nie Batteriemonitor des GX wird,
+# legt der Treiber Akkus nur an, solange der Batteriemonitor in den Einstellungen fest auf ein
+# anderes Gerät (oder „Kein Batteriemonitor“) steht – bei „Automatisch“ könnte systemcalc sonst
+# den Panel-Akku wählen (SoC für ESS, Generator-Start/Stopp usw.). Siehe BatGuard.
 #
 # Lizenz: PolyForm Noncommercial 1.0.0 (wie Simple Open Camper).
 # Nutzt velib_python von Victron (MIT), das auf jedem GX mitgeliefert wird.
@@ -38,7 +40,7 @@ import paho.mqtt.client as mqtt  # noqa: E402
 from vedbus import VeDbusService  # noqa: E402
 from settingsdevice import SettingsDevice  # noqa: E402
 
-VERSION = '0.2.0'
+VERSION = '0.3.0'
 PRODUCT_NAME = 'Simple Open Camper'   # cerbo.cpp im Panel liest Dienste mit diesem Namen nie zurück
 PREFIX = 'soc'
 MAX_ITEMS = 32          # je Panel
@@ -89,6 +91,61 @@ def text(v, n=NAME_LEN):
     return str(v)[:n] if v is not None else ''
 
 
+class BatBlocked(Exception):
+    """Akku darf (gerade) nicht angelegt werden – siehe BatGuard."""
+
+
+class BatGuard(object):
+    """Wacht darüber, dass ein Panel-Akku nie Batteriemonitor des GX wird.
+
+    /Settings/SystemSetup/BatteryService:
+      'default'                        Automatisch -> systemcalc könnte unseren Akku wählen -> KEINE Akkus
+      'nobattery'                      kein Batteriemonitor -> Akkus erlaubt (nur Anzeige)
+      'com.victronenergy.<x>/<inst>'   fest gewählt -> Akkus erlaubt, außer der Eintrag zeigt auf einen
+                                       unserer Akkus (dann diesen nicht anlegen)
+    Nicht lesbar (Einstellung fehlt, D-Bus-Fehler) -> sicherheitshalber keine Akkus.
+    """
+    PATH = '/Settings/SystemSetup/BatteryService'
+
+    def __init__(self):
+        self.value = None
+        self._bus = None
+
+    def poll(self):
+        """Einstellung neu lesen; True, wenn sie sich geändert hat."""
+        try:
+            if self._bus is None:
+                self._bus = dbus.SystemBus()
+            o = self._bus.get_object('com.victronenergy.settings', self.PATH, introspect=False)
+            v = str(o.GetValue(dbus_interface='com.victronenergy.BusItem'))
+        except Exception:
+            v = None
+        if v != self.value:
+            self.value = v
+            if self.battery_ok():
+                log.info('Batteriemonitor fest gewählt (%s) – Panel-Akkus werden angezeigt', v)
+            else:
+                log.warning('Batteriemonitor steht auf „%s“ – Panel-Akkus werden NICHT angelegt. '
+                            'Bitte am GX den Batteriemonitor fest wählen (nicht „Automatisch“).', v)
+            return True
+        return False
+
+    def battery_ok(self, inst=None):
+        v = self.value
+        if not v or v == 'default':
+            return False
+        if v == 'nobattery':
+            return True
+        if not v.startswith('com.victronenergy.'):
+            return False                    # unbekanntes Format -> lieber nicht
+        if inst is not None and v == 'com.victronenergy.battery/%d' % inst:
+            return False                    # zeigt auf unseren eigenen Akku
+        return True
+
+
+GUARD = BatGuard()
+
+
 class Device(object):
     """Ein D-Bus-Dienst für einen Eintrag aus dem Katalog eines Panels."""
 
@@ -107,6 +164,9 @@ class Device(object):
                     '%s:%d' % (self.kind, DEFAULT_INSTANCE[self.kind]), 0, 0]},
             lambda *a: None)
         inst = int(str(self.settings['ci']).split(':')[1])
+        self.inst = inst
+        if self.kind == 'battery' and not GUARD.battery_ok(inst):
+            raise BatBlocked(inst)
 
         s = VeDbusService('com.victronenergy.%s.%s' % (self.kind, self.uid),
                           bus=dbus.SystemBus(private=True), register=False)
@@ -158,7 +218,8 @@ class Device(object):
             cap = num(item.get('cap'), 0, 100000)          # Liter (Gas: kg)
             s['/Capacity'] = round(cap / 1000.0, 4) if cap else None
         elif self.kind == 'temperature':
-            s['/TemperatureType'] = int(num(item.get('tt'), 0, 6) or 2)
+            tt = num(item.get('tt'), 0, 6)                 # 0 = Akku ist gültig (nicht "or 2")
+            s['/TemperatureType'] = int(tt) if tt is not None else 2
         else:
             cap = num(item.get('cap'), 0, 100000)          # Ah
             s['/InstalledCapacity'] = cap
@@ -425,6 +486,7 @@ class Panel(object):
         self.devs = {}          # id -> Device
         self.sw = None          # SwitchService
         self.sw_sig = None
+        self.cat = None         # letzter Katalog (für BatGuard-Wechsel)
         self.last = time.monotonic()
 
     def apply_cat(self, cat):
@@ -432,10 +494,14 @@ class Panel(object):
         if not isinstance(items, list):
             log.warning('%s: Katalog ohne items – ignoriert', self.host)
             return
+        self.cat = cat
         self.apply_switches(cat, items)
+        bat_ok = GUARD.battery_ok()
         want = {}
         for it in items[:MAX_ITEMS]:
             if isinstance(it, dict) and it.get('k') in KINDS and it.get('id') is not None:
+                if it['k'] == 'bat' and not bat_ok:
+                    continue            # Batteriemonitor auf „Automatisch“ -> keine Akkus (BatGuard)
                 want[clean_id(it['id'])] = it
         for i in list(self.devs):
             d = self.devs[i]
@@ -449,6 +515,9 @@ class Panel(object):
                     self.devs[i].apply_cat(it)
                 else:
                     self.devs[i] = Device(self.host, it)
+            except BatBlocked as e:
+                log.warning('%s/%s: Akku nicht angelegt – der Batteriemonitor des GX zeigt auf ihn '
+                            '(Nummer %s)', self.host, i, e)
             except Exception:
                 log.exception('%s/%s: konnte nicht angelegt werden', self.host, i)
 
@@ -564,6 +633,14 @@ class Bridge(object):
         return False
 
     def watch(self):
+        if GUARD.poll():                    # Batteriemonitor-Einstellung geändert -> Akkus neu prüfen
+            for p in self.panels.values():
+                if p.cat is not None:
+                    p.apply_cat(p.cat)
+        for p in self.panels.values():      # fest auf einen unserer Akkus umgestellt -> diesen entfernen
+            for i in [i for i, d in p.devs.items() if d.kind == 'battery' and not GUARD.battery_ok(d.inst)]:
+                log.warning('%s/%s: Batteriemonitor zeigt auf Panel-Akku – entfernt', p.host, i)
+                p.devs.pop(i).close()
         now = time.monotonic()
         for p in self.panels.values():
             if now - p.last > STALE_S:
@@ -600,6 +677,7 @@ def main():
     log.info('soc-gx %s startet', VERSION)
     DBusGMainLoop(set_as_default=True)
     loop = GLib.MainLoop()
+    GUARD.poll()                            # vor dem ersten Katalog wissen, ob Akkus erlaubt sind
     br = Bridge(a.broker, a.port)
 
     def bye(*_):

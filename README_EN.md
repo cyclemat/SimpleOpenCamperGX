@@ -22,8 +22,10 @@ the GX display, in the Remote Console and in VRM.
 Switch cards need **Venus OS v3.70 or newer** (switch pane of the new GUI).
 
 **Batteries display only:** the driver sets no charge limits and no DVCC. A panel battery never becomes the BMS
-and does not take over your battery monitor as long as that one is selected explicitly under
-*Settings → System setup → Battery monitor* (not "Automatic").
+nor the GX battery monitor: the driver **only creates batteries when a device is selected explicitly under
+*Settings → System setup → Battery monitor*** (or "No battery monitor"). With "Automatic" (factory default) no panel
+batteries appear – otherwise the GX could use the panel's state of charge for ESS, generator start/stop etc.
+Tanks and temperatures still show up.
 
 **Control from the GX:** switches and heater can only be operated on the GX when "Allow control from the GX" is
 switched on at the panel (off by default) – otherwise the cards are locked and only show the state. The panel
@@ -61,8 +63,9 @@ Remove: `/data/SimpleOpenCamperGX/setup uninstall` (or **Uninstall** in the Pack
 
 ## Panel setup
 
-In the panel's web editor: **Settings → Victron Cerbo → Send to the GX**, switch it on and pick the tanks,
-sensors and batteries that should appear. The panel uses its existing connection to the GX MQTT broker
+In the panel's web editor: tab **Victron** → card **Send to Victron GX** → switch on "Send values to the GX
+(beta)" and pick the tanks, sensors and batteries that should appear (panel firmware 0.2.56 or newer).
+Switches and heater follow with a later panel version. The panel uses its existing connection to the GX MQTT broker
 (port 1883). MQTT must be enabled on the GX: *Settings → Services → MQTT (plaintext)*.
 
 If the panel goes offline, the GX shows the devices as "not connected" after 90 seconds. Switching sending off on
