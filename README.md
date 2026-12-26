@@ -10,7 +10,7 @@ Gerätliste, auf dem GX-Display, in der Remote Console und in VRM.
 > geprüft (Venus OS v3.72 und v3.90-beta21), **noch nicht mit einem echten Panel**. Geprüft ist, dass die Geräte am
 > D-Bus richtig angelegt werden und Befehle ankommen; wie Eingänge/Melder und GPS (v0.4) auf dem GX-Bildschirm
 > und in VRM aussehen, ist noch offen. v0.5 (Katalog-Revision, Sperre bei nicht erreichbaren Geräten) ist nur offline
-> getestet, noch nicht am GX. Nutzung auf eigene Gefahr – bitte Fehler als Issue melden.
+> getestet, noch nicht am GX. v0.6 (Ablage für den Editor der GX-App) nur im Victron-Testcontainer. Nutzung auf eigene Gefahr – bitte Fehler als Issue melden.
 
 ## Was angezeigt wird
 
@@ -171,6 +171,11 @@ Kachel-Ansicht im Stil des Panels statt der Geräteliste:
   gesperrte Schalter zeigen „gesperrt“ und lassen sich nicht bedienen, Melder mit Fehler werden markiert.
 - Es erscheinen nur Geräte dieses Treibers (Produktname „Simple Open Camper“); die App selbst schaltet nichts
   am GX vorbei – sie schreibt dieselben Werte wie die Schalter-Seite des GX, das Panel prüft jeden Befehl.
+- **Bearbeiten am GX** (Stift oben rechts, Zugangsstufe „Installer“): Kacheln mit ‹ › verschieben, antippen für
+  eigenen Namen, anderen oder neuen Reiter und Ausblenden; Reiter verschieben, umbenennen und ausblenden;
+  „Alles zurücksetzen“ holt die Anordnung vom Panel zurück. Die Anordnung bleibt am GX (Einstellung
+  `/Settings/SimpleOpenCamper/Layout`, legt der Treiber **ab v0.6** an) und geht nie ans Panel; neue Einträge
+  vom Panel erscheinen von selbst. Ohne Treiber v0.6 fehlt der Stift.
 - Texte Deutsch und Englisch.
 
 **Stand:** *(Beta)* – gebaut und getestet nur im Victron-Testcontainer (Venus OS v3.90-beta21 mit GX Apps)

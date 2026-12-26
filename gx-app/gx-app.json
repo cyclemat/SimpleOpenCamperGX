@@ -2,7 +2,7 @@
   "SchemaVersion": "1.0",
   "AppId": "SimpleOpenCamper",
   "AppName": "Simple Open Camper",
-  "Version": "0.3.3",
+  "Version": "0.4.5",
   "MinVenusOs": "3.90-beta21",
   "Description": "Camper page for the SimpleOpenCamperGX driver: tanks, temperatures, batteries, switches and inputs of your S.O.C. panels.",
   "Company": "Simple Open Camper",

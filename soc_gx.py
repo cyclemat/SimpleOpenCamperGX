@@ -51,7 +51,7 @@ import paho.mqtt.client as mqtt  # noqa: E402
 from vedbus import VeDbusService  # noqa: E402
 from settingsdevice import SettingsDevice  # noqa: E402
 
-VERSION = '0.5.0'
+VERSION = '0.6.0'
 PRODUCT_NAME = 'Simple Open Camper'   # cerbo.cpp im Panel liest Dienste mit diesem Namen nie zurück
 PREFIX = 'soc'
 MAX_ITEMS = 32          # je Panel
@@ -171,6 +171,21 @@ class BatGuard(object):
 
 
 GUARD = BatGuard()
+
+APP_LAYOUT = '/Settings/SimpleOpenCamper/Layout'
+
+
+def app_settings():
+    """Ablage für die GX-App „Camper“ (Editor-Modus): Reihenfolge, Reiter, Namen und Ausblenden als JSON-Text.
+
+    Eine GX-App kann selbst keine Einstellungen anlegen, nur vorhandene lesen und schreiben – darum legt der Treiber
+    sie an (leer = Anordnung wie vom Panel). Der Treiber liest sie nie und schickt sie nie ans Panel.
+    """
+    try:
+        return SettingsDevice(dbus.SystemBus(), {'layout': [APP_LAYOUT, '', 0, 0]}, lambda *a: None)
+    except Exception as e:                  # ohne Ablage läuft alles weiter, nur der Editor der App fehlt
+        log.warning('Einstellung %s nicht angelegt: %s', APP_LAYOUT, e)
+        return None
 
 
 class Device(object):
@@ -937,6 +952,7 @@ def main():
     DBusGMainLoop(set_as_default=True)
     loop = GLib.MainLoop()
     GUARD.poll()                            # vor dem ersten Katalog wissen, ob Akkus erlaubt sind
+    app_set = app_settings()                # noqa: F841 – Objekt halten, solange der Treiber läuft
     br = Bridge(a.broker, a.port)
 
     def bye(*_):

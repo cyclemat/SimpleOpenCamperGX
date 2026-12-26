@@ -9,7 +9,7 @@ the GX display, in the Remote Console and in VRM.
 > **⚠️ Beta – not everything is tested yet.** So far only checked with a simulator (PC instead of a panel) on a
 > Cerbo GX (Venus OS v3.72 and v3.90-beta21), **not yet with a real panel**. Checked: the devices are created
 > correctly on D-Bus and commands arrive; how inputs/sensors and GPS (v0.4) look on the GX screen and in VRM is
-> still open. v0.5 (catalogue revision, lock for unreachable devices) is only tested offline, not yet on the GX.
+> still open. v0.5 (catalogue revision, lock for unreachable devices) is only tested offline, not yet on the GX. v0.6 (storage for the GX app editor) only in Victron's test container.
 > Use at your own risk – please report problems as an issue.
 
 ## What is shown
@@ -166,6 +166,11 @@ style of the panel instead of the device list:
   cannot be operated, sensors with a fault are marked.
 - Only devices of this driver are shown (product name "Simple Open Camper"); the app never bypasses the GX –
   it writes the same values as the GX switch page, and the panel checks every command.
+- **Editing on the GX** (pencil at the top right, access level "Installer"): move tiles with ‹ ›, tap one for
+  its own name, another or a new tab and hiding; move, rename and hide tabs; "Reset all" brings back the
+  layout of the panel. The layout stays on the GX (setting `/Settings/SimpleOpenCamper/Layout`, created by the
+  driver **from v0.6**) and never goes to the panel; new entries from the panel show up by themselves. Without
+  driver v0.6 there is no pencil.
 - Texts in German and English.
 
 **Status:** *(beta)* – built and tested only in Victron's test container (Venus OS v3.90-beta21 with GX Apps)
