@@ -80,7 +80,10 @@ PluginPage {
 
 		readonly property int cols: root.portrait ? 2 : 4
 		readonly property real tileW: (width - (cols - 1) * flow.spacing) / cols
-		readonly property real tileH: Math.round(tileW * 0.82)
+		// Kachelhoehe: hoechstens 0,82 x Breite, im Querformat aber so, dass zwei Reihen ganz auf die Seite
+		// passen (wie im Victron-Beispiel); mehr Reihen werden gescrollt (Balken rechts).
+		readonly property real tileH: Math.max(110, Math.min(Math.round(tileW * 0.82),
+		                                       root.portrait ? 9999 : Math.floor((height - flow.spacing) / 2)))
 
 		anchors { left: parent.left; right: parent.right; top: tabs.bottom; bottom: parent.bottom; margins: 12 }
 		contentHeight: flow.height
@@ -200,6 +203,19 @@ PluginPage {
 					}
 				}
 			}
+		}
+
+		// Scrollbalken, nur wenn nicht alles auf die Seite passt
+		Rectangle {
+			parent: area
+			x: area.width - width
+			y: area.visibleArea.yPosition * area.height
+			width: 4
+			height: Math.max(24, area.visibleArea.heightRatio * area.height)
+			radius: 2
+			color: "#F3A43B"
+			opacity: 0.7
+			visible: area.contentHeight > area.height + 1
 		}
 
 		PluginLabel {

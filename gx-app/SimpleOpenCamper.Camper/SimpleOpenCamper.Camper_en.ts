@@ -9,7 +9,7 @@
         <translation>Camper</translation>
     </message>
     <message id="soc_camper_header">
-        <location filename="Camper_Page.qml" line="212"/>
+        <location filename="Camper_Page.qml" line="228"/>
         <source>Devices of your Simple Open Camper panels. Nothing shown? Is the SimpleOpenCamperGX driver installed and the panel connected to this GX?</source>
         <translation>Devices of your Simple Open Camper panels. Nothing shown? Is the SimpleOpenCamperGX driver installed and the panel connected to this GX?</translation>
     </message>
