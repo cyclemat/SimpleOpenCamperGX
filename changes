@@ -1,3 +1,16 @@
+v0.6 (in Arbeit, 2026-12-26)
+	Neu (Beta): GX-App "Simple Open Camper" (Ordner gx-app/, für Venus OS ab v3.90-beta21 mit GX Apps) mit der
+	Seite "Camper": Kacheln wie am Panel, Reiter Tanks & Akku, Klima und je Gruppe; Schalter mit Tippen, -/+ und
+	</> bedienbar, gesperrte Schalter nur Anzeige. Deutsch/Englisch. Nur im Victron-Testcontainer getestet.
+	Neu: Simulator mit Gruppe "Alarm" (Alarmanlage gesperrt, Melder "Alarm ausgelöst") und Gruppe "E-Block"
+	(Pumpe, Innen-/Außenlicht, Auswahl Batterie Aufbau/Fahrzeug, Aufbau- und Starterbatterie-Spannung).
+	New (beta): GX app "Simple Open Camper" (folder gx-app/, for Venus OS v3.90-beta21 or newer with GX Apps)
+	with the page "Camper": tiles like on the panel, tabs tanks & battery, climate and one per group; switches
+	operable by tap, -/+ and </>, locked switches display only. German/English. Tested only in Victron's test
+	container.
+	New: simulator with group "Alarm" (locked alarm system, sensor "alarm triggered") and group "E-Block"
+	(pump, interior/exterior light, battery selection leisure/vehicle, leisure and starter battery voltage).
+
 v0.5 (2026-12-22)
 	Neu: Katalog-Revision "r" – jeder Befehl an das Panel nennt den Katalog, zu dem die Karte gehört; das Panel
 	lehnt Befehle zu einem veralteten Katalog ab (nie das falsche Gerät schalten). Panel-Firmware ohne "r":

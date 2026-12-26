@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+gx-app/out/
+gx-app/*/*.qrc
+gx-app/*/*.rcc
+gx-app/*/*.qm

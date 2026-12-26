@@ -130,7 +130,8 @@ Am GX erscheinen dann (Geräteliste, Übersicht und Schalter-Seite):
 | GPS Panel | GPS-Gerät mit einer **Testposition** (fährt im Kreis) |
 | Licht Küche, Licht Wohnraum (dimmbar), Wasserpumpe | Schalterkarten (ab Venus OS v3.90-beta21) |
 | Truma Combi | Kartengruppe: Raumtemperatur, Heizstufe, Warmwasser, Energie, Lüfter (ab Venus OS v3.90-beta21) |
-| Alarmanlage | gesperrter Schalter – nur Anzeige |
+| Alarmanlage, Alarm ausgelöst | Gruppe „Alarm“: gesperrter Schalter (nur Anzeige) und Melder |
+| Pumpe, Innenlicht, Außenlicht, Batterie, Aufbau-/Starterbatterie | Gruppe „E-Block“: Schalter, Auswahl Aufbau/Fahrzeug, Spannungen |
 | Tür, Fenster, Wassermelder, Bewegung, Außen, Feuchte | Eingänge (ab Venus OS v3.90-beta21), wechseln von selbst |
 
 Schaltet man am GX eine Karte (z. B. Licht Küche), schreibt der Simulator „Befehl vom GX ausgeführt“ und meldet
@@ -155,6 +156,45 @@ den neuen Zustand zurück – so lässt sich der ganze Weg GX → Panel → GX p
 - Der Simulator heißt am GX „Simulator“ (Panel-Kennung `simpanel`) und stört ein echtes Panel nicht.
 - Die GPS-Position ist eine **erfundene Testposition** in der Mitte Deutschlands. Wer VRM nutzt, startet besser
   mit `--ohne-gps`.
+
+## GX-App „Camper“ (Beta, ab Venus OS v3.90-beta21 mit GX Apps)
+
+Victron testet zurzeit **GX Apps**: kleine Zusatz-Apps, die eine eigene Seite in die Navigationsleiste des GX
+bringen. Im Ordner `gx-app/` liegt dafür die App **Simple Open Camper** mit der Seite **Camper** – eine
+Kachel-Ansicht im Stil des Panels statt der Geräteliste:
+
+- Reiter **Tanks & Akku** (Füllstand als farbiger Hintergrund, Liter bzw. Spannung · Leistung), **Klima**
+  (Temperaturen, Luftfeuchte) und **ein Reiter je Gruppe** des Panels (z. B. Licht, Truma Combi, E-Block, Alarm,
+  Melder).
+- Schalter-Kacheln: Tippen schaltet ein/aus; **− / +** für Dimmer, Solltemperatur, Stufen und Schieberegler,
+  **‹ ›** für Auswahlen (z. B. Heizstufe Aus/Eco/Hoch). Eingeschaltete Kacheln leuchten bernsteinfarben,
+  gesperrte Schalter zeigen „gesperrt“ und lassen sich nicht bedienen, Melder mit Fehler werden markiert.
+- Es erscheinen nur Geräte dieses Treibers (Produktname „Simple Open Camper“); die App selbst schaltet nichts
+  am GX vorbei – sie schreibt dieselben Werte wie die Schalter-Seite des GX, das Panel prüft jeden Befehl.
+- Texte Deutsch und Englisch.
+
+**Stand:** *(Beta)* – gebaut und getestet nur im Victron-Testcontainer (Venus OS v3.90-beta21 mit GX Apps)
+mit dem Simulator, **noch nicht auf einem echten GX/Cerbo**.
+
+**Bauen** (Linux oder WSL; braucht Qt-6-Werkzeuge `rcc`, `lupdate`, `lrelease` und `zip`, z. B. Ubuntu-Pakete
+`qt6-base-dev-tools qt6-tools-dev-tools qt6-l10n-tools zip`, sowie einen Klon von
+[victronenergy/gui-v2](https://github.com/victronenergy/gui-v2) für den Plugin-Compiler):
+
+```sh
+GUIV2=/pfad/zu/gui-v2 sh gx-app/build.sh      # ergibt gx-app/out/SimpleOpenCamper.gx-app
+```
+
+**Installieren** (per SSH auf dem GX, solange es dafür noch kein Menü gibt):
+
+```sh
+/opt/victronenergy/venus-extension-manager/vem gx-app add /tmp/SimpleOpenCamper.gx-app
+/opt/victronenergy/venus-extension-manager/vem gx-app enable SimpleOpenCamper
+# spätere Versionen:
+/opt/victronenergy/venus-extension-manager/vem gx-app update SimpleOpenCamper /tmp/SimpleOpenCamper.gx-app
+```
+
+Danach erscheint unten in der Navigationsleiste „Camper“. Der Treiber SimpleOpenCamperGX (siehe oben) muss
+installiert sein, sonst bleibt die Seite leer.
 
 ## Node-RED
 

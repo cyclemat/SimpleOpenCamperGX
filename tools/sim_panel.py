@@ -125,7 +125,15 @@ def catalog(ctl, vrm):
         {'id': 'h4', 'k': 'sw', 't': 6, 'n': 'Energie', 'g': 'Truma Combi', 'labels': ENERGY},
         {'id': 'h5', 'k': 'sw', 't': 4, 'n': 'Lüfter', 'g': 'Truma Combi', 'max': 5},   # Stufen 1..max, Karte höchstens 7
         # gesperrter Schalter (am Panel mit Code/Rückfrage) – am GX nur Anzeige
-        {'id': 'a1', 'k': 'sw', 't': 1, 'n': 'Alarmanlage', 'g': 'Sicherheit', 'lock': True},
+        {'id': 'a1', 'k': 'sw', 't': 1, 'n': 'Alarmanlage', 'g': 'Alarm', 'lock': True},
+        {'id': 'a2', 'k': 'in', 't': 0, 'n': 'Alarm ausgelöst', 'g': 'Alarm', 'labels': ['/no', '/yes']},
+        # E-Block (z. B. Schaudt/CBE) als Gruppe
+        {'id': 'e1', 'k': 'sw', 't': 1, 'n': 'Pumpe', 'g': 'E-Block'},
+        {'id': 'e2', 'k': 'sw', 't': 1, 'n': 'Innenlicht', 'g': 'E-Block'},
+        {'id': 'e3', 'k': 'sw', 't': 1, 'n': 'Außenlicht', 'g': 'E-Block'},
+        {'id': 'e4', 'k': 'sw', 't': 6, 'n': 'Batterie', 'g': 'E-Block', 'labels': ['Aufbau', 'Fahrzeug']},
+        {'id': 'e5', 'k': 'in', 't': 1, 'n': 'Aufbaubatterie', 'g': 'E-Block', 'unit': 'V', 'dec': 2},
+        {'id': 'e6', 'k': 'in', 't': 1, 'n': 'Starterbatterie', 'g': 'E-Block', 'unit': 'V', 'dec': 2},
         # Eingänge/Melder (GenericInput, nur Anzeige; geprüft mit Venus OS v3.90-beta21)
         {'id': 'i1', 'k': 'in', 't': 0, 'n': 'Tür Eingang', 'g': 'Melder', 'labels': ['Zu', 'Offen']},
         {'id': 'i2', 'k': 'in', 't': 0, 'n': 'Fenster Bad', 'g': 'Melder', 'labels': ['/closed', '/open']},
@@ -139,7 +147,7 @@ def catalog(ctl, vrm):
 
 SW = {'l1': {'s': 0}, 'l2': {'s': 1, 'd': 40}, 'p1': {'s': 0},
       'h1': {'s': 1, 'd': 21.0}, 'h2': {'d': 1}, 'h3': {'d': 1}, 'h4': {'d': 0}, 'h5': {'s': 1, 'd': 3},
-      'a1': {'s': 1}}
+      'a1': {'s': 1}, 'e1': {'s': 0}, 'e2': {'s': 1}, 'e3': {'s': 0}, 'e4': {'d': 0}}
 LOCKED = ('a1',)
 
 
@@ -173,6 +181,9 @@ def values(t):
     st['i4'] = {'v': 1 if (t % 15) < 5 else 0}                  # Bewegung
     st['i5'] = {'v': round(8 + 4 * math.sin(t / 80.0), 1)}
     st['i6'] = {'v': round(60 + 20 * math.sin(t / 40.0))}
+    st['a2'] = {'v': 0}
+    st['e5'] = {'v': round(13.2 + 0.2 * math.sin(t / 30.0), 2)}
+    st['e6'] = {'v': round(12.6 + 0.1 * math.sin(t / 50.0), 2)}
     return st
 
 
