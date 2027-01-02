@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/banner.jpg" alt="Simple Open Camper GX" width="100%">
+</p>
+
 # Simple Open Camper GX
 
 [Deutsch](README.md) · **English**
@@ -9,7 +13,7 @@ the GX display, in the Remote Console and in VRM.
 > **⚠️ Beta – not everything is tested yet.** So far only checked with a simulator (PC instead of a panel) on a
 > Cerbo GX (Venus OS v3.72 and v3.90-beta21), **not yet with a real panel**. Checked: the devices are created
 > correctly on D-Bus and commands arrive; how inputs/sensors and GPS (v0.4) look on the GX screen and in VRM is
-> still open. v0.5 (catalogue revision, lock for unreachable devices) is only tested offline, not yet on the GX. v0.6 (storage for the GX app editor) only in Victron's test container.
+> still open. v0.5 (catalogue revision, lock for unreachable devices) is only tested offline, not yet on the GX. v0.6 (storage for the GX app editor) and v0.7 (setup menu, load apps) only in Victron's test container.
 > Use at your own risk – please report problems as an issue.
 
 ## What is shown
@@ -63,7 +67,8 @@ PackageManager – the same one used by GuiMods and TailscaleGX).
 3. **Proceed** – then pick the package under **Active packages** and press **Install**.
 
 The service starts right away and after every reboot. After a Venus OS update the PackageManager reinstalls it
-automatically.
+automatically. **From Venus OS v3.90 (GX Apps)** the package also installs the GX app "Simple Open Camper" (with
+Victron's own installer, enabled; the same or a newer version is kept); removing the package removes it too.
 
 ## Install via SSH (without the PackageManager menu)
 
@@ -171,6 +176,16 @@ style of the panel instead of the device list:
   layout of the panel. The layout stays on the GX (setting `/Settings/SimpleOpenCamper/Layout`, created by the
   driver **from v0.6**) and never goes to the panel; new entries from the panel show up by themselves. Without
   driver v0.6 there is no pencil.
+- **Setup menu** (gear at the top right, also under Settings → Integrations → Manage apps → Simple Open Camper →
+  App settings; needs driver **from v0.7**): driver version, connection to the panels (MQTT), which panels are
+  reachable (with number of tiles and whether control from the GX is allowed) and **Load apps**.
+- **Load apps:** the driver fetches the app list [`apps.json`](apps.json) from this repository and shows what is
+  available, what is installed and where an update is waiting. Install/update only from access level "Installer"
+  and after a confirmation. Safeguards: only apps from this list, only via https, every file checked against its
+  SHA-256 checksum from the list, only user-interface apps (no partner packs with SSH key or branding), installed
+  with Victron's own installer. The internet is only asked when someone opens the page or taps "Install". Other
+  people's apps only go into the list with their author's consent (pull request to `apps.json`, tool:
+  `tools/update_apps.py`).
 - Texts in German and English.
 
 **Status:** *(beta)* – built and tested only in Victron's test container (Venus OS v3.90-beta21 with GX Apps)
@@ -181,10 +196,10 @@ with the simulator, **not yet on a real GX/Cerbo**.
 [victronenergy/gui-v2](https://github.com/victronenergy/gui-v2) for the plugin compiler):
 
 ```sh
-GUIV2=/path/to/gui-v2 sh gx-app/build.sh      # produces gx-app/out/SimpleOpenCamper.gx-app
+GUIV2=/path/to/gui-v2 sh gx-app/build.sh      # produces gx-app/SimpleOpenCamper.gx-app and enters it in apps.json
 ```
 
-**Install** (via SSH on the GX, as long as there is no menu for it yet):
+**Install:** easiest with the PackageManager (see above) – or via SSH on the GX:
 
 ```sh
 /opt/victronenergy/venus-extension-manager/vem gx-app add /tmp/SimpleOpenCamper.gx-app
